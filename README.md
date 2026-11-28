@@ -38,25 +38,9 @@ Logiciel complet, responsive et autonome (sans API payante) pour transcrire, tra
 ```powershell
 git clone https://github.com/hermannkeke007/traducteur-video.git
 cd traducteur-video
-
-# Option A : avec uv (recommandé)
-uv sync
-
-# Option B : avec pip classique
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.\Lancer_Traducteur.bat
 ```
-
-**Lancement :**
-- Double-clique sur **`Lancer_Traducteur.bat`**, ou exécute :
-  ```powershell
-  # Avec uv
-  uv run python app.py --open
-
-  # Ou avec .venv
-  .\.venv\Scripts\python.exe app.py --open
-  ```
+> **Installation automatique** : au premier lancement, `Lancer_Traducteur.bat` crée `.venv` et télécharge automatiquement toutes les dépendances (`uv sync` ou `pip install -r requirements.txt`), puis ouvre l'application dans le navigateur. Les lancements suivants sont instantanés.
 
 ---
 
@@ -72,17 +56,10 @@ brew install git python@3.11 python-tk@3.11 ffmpeg
 ```bash
 git clone https://github.com/hermannkeke007/traducteur-video.git
 cd traducteur-video
-
-# Option A : avec uv
-uv sync
-uv run python app.py --open
-
-# Option B : avec pip classique
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python app.py --open
+chmod +x lancer.sh
+./lancer.sh
 ```
+> `./lancer.sh` crée `.venv` et installe automatiquement les dépendances au premier lancement si ce n'est pas encore fait, puis lance l'application.
 
 ---
 
@@ -109,17 +86,10 @@ python app.py --open
 ```bash
 git clone https://github.com/hermannkeke007/traducteur-video.git
 cd traducteur-video
-
-# Option A : avec uv
-uv sync
-uv run python app.py --open
-
-# Option B : avec pip classique
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python3 app.py --open
+chmod +x lancer.sh
+./lancer.sh
 ```
+> `./lancer.sh` crée `.venv` et installe automatiquement les dépendances au premier lancement si ce n'est pas encore fait, puis lance l'application.
 
 ---
 
