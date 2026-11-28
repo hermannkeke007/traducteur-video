@@ -1,0 +1,20 @@
+[project]
+name = "traducteur-video-fr"
+version = "1.0.0"
+description = "Logiciel 100% local de traduction, sous-titrage et doublage de vidéos anglaises vers le français"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "python-multipart>=0.0.9",
+    "faster-whisper>=1.1.0",
+    "transformers>=4.45.0",
+    "sentencepiece>=0.2.0",
+    "torch>=2.2.0",
+    "piper-tts>=1.2.0",
+    "imageio-ffmpeg>=0.4.9",
+    "numpy>=1.26.0",
+    "soundfile>=0.12.1",
+    "huggingface-hub>=0.25.0",
+    "srt>=3.5.2",
+]

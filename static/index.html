@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Traducteur Vidéo Multilingue · 100% Local</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">MULTI</div>
+        <div>
+          <h1>Traducteur Vidéo</h1>
+          <p>Transcription, traduction, sous-titres et doublage vocal 100% local</p>
+        </div>
+      </div>
+      <div class="pill-offline">Hors ligne · Sans API payante</div>
+    </header>
+
+    <main class="main-grid">
+      <!-- Colonne gauche : Upload & Paramètres -->
+      <section class="card config-card">
+        <h2>1. Vidéo & Paramètres</h2>
+
+        <form id="translate-form">
+          <div id="dropzone" class="dropzone" tabindex="0">
+            <input id="video-input" type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.webm" hidden />
+            <div class="dropzone-icon">🎬</div>
+            <div id="dropzone-label" class="dropzone-label">
+              Glisse une vidéo ici ou <span>clique pour choisir</span>
+            </div>
+            <div id="file-meta" class="file-meta">MP4, MKV, MOV, AVI, WebM</div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="source-lang">Langue de la vidéo (source)</label>
+              <select id="source-lang" name="source_lang"></select>
+            </div>
+
+            <div class="field">
+              <label for="target-lang">Traduire vers (cible)</label>
+              <div class="inline-control">
+                <select id="target-lang" name="target_lang"></select>
+                <button id="swap-langs-btn" type="button" class="btn-secondary btn-compact" title="Inverser source et cible">
+                  ⇄
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="output-mode">Type de résultat</label>
+              <select id="output-mode" name="output_mode"></select>
+            </div>
+
+            <div class="field" id="quality-field">
+              <label for="video-quality">Qualité vidéo & audio de sortie</label>
+              <select id="video-quality" name="video_quality"></select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="whisper-model">Qualité reconnaissance (Whisper)</label>
+              <select id="whisper-model" name="whisper_model"></select>
+            </div>
+
+            <div class="field" id="voice-field">
+              <label for="voice-id">Voix de doublage</label>
+              <div class="inline-control">
+                <select id="voice-id" name="voice_id"></select>
+                <button id="preview-voice-btn" type="button" class="btn-secondary btn-compact" title="Écouter un extrait de cette voix">
+                  🔊 Tester
+                </button>
+              </div>
+              <div id="voice-preview-status" class="mini-status hidden"></div>
+              <audio id="voice-preview-audio" controls class="voice-audio hidden"></audio>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="output-dir">Dossier d'arrivée de la version traduite</label>
+            <div class="inline-control">
+              <input id="output-dir" name="output_dir" type="text" placeholder="Dossier de sortie..." />
+              <button id="browse-folder-btn" type="button" class="btn-secondary btn-compact" title="Choisir un dossier">
+                📂 Parcourir
+              </button>
+              <button id="open-folder-btn" type="button" class="btn-secondary btn-compact" title="Ouvrir le dossier dans l'Explorateur">
+                Ouvrir
+              </button>
+            </div>
+            <div id="output-name-preview" class="mini-status">
+              La vidéo traduite et ses sous-titres seront enregistrés avec le suffixe <code>_fr</code>.
+            </div>
+          </div>
+
+          <div class="field-row" id="dub-extra-row">
+            <div class="field">
+              <label for="bg-volume">Fond sonore original</label>
+              <select id="bg-volume" name="background_volume">
+                <option value="0.15" selected>Discret (15% · Recommandé)</option>
+                <option value="0.30">Présent (30%)</option>
+                <option value="0.0">Muet (voix FR seule)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="subtitle-mode">Langue des sous-titres incrustés</label>
+              <select id="subtitle-mode" name="subtitle_mode">
+                <option value="target" selected>Langue cible uniquement</option>
+                <option value="bilingual">Bilingue (Cible + Source)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button id="submit-btn" type="submit" class="btn-primary" disabled>
+              Lancer la traduction
+            </button>
+            <button id="cancel-btn" type="button" class="btn-secondary hidden">
+              Annuler
+            </button>
+          </div>
+          <p class="hint">
+            La première exécution télécharge automatiquement les modèles locaux (~200–450 Mo selon les options), puis tout fonctionne hors ligne.
+          </p>
+        </form>
+      </section>
+
+      <!-- Colonne droite : Progression, Lecteur & Éditeur -->
+      <section class="card workspace-card">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-icon">🎧</div>
+          <h3>Prêt à traduire ta vidéo</h3>
+          <p>Sélectionne une vidéo et les langues à gauche puis lance le pipeline local (Whisper + MarianMT + Piper TTS + FFmpeg).</p>
+        </div>
+
+        <div id="progress-panel" class="hidden">
+          <div class="progress-header">
+            <div>
+              <span id="stage-badge" class="stage-badge">Préparation</span>
+              <h3 id="progress-message">En attente...</h3>
+            </div>
+            <span id="progress-pct" class="progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-bar" class="progress-bar" style="width: 0%"></div>
+          </div>
+          <details class="logs-box" open>
+            <summary>Journal d'exécution</summary>
+            <pre id="logs-pre"></pre>
+          </details>
+        </div>
+
+        <div id="error-box" class="error-box hidden"></div>
+
+        <div id="result-panel" class="hidden">
+          <div class="result-header">
+            <h2>2. Résultat & Aperçu</h2>
+            <div id="download-links" class="download-links"></div>
+          </div>
+
+          <div id="saved-path-banner" class="saved-banner hidden">
+            <div>
+              <strong>Enregistré dans :</strong> <span id="saved-path-text"></span>
+            </div>
+            <button id="result-open-folder-btn" type="button" class="btn-secondary btn-compact">
+              📂 Ouvrir le dossier
+            </button>
+          </div>
+
+          <div id="player-wrap" class="player-wrap hidden">
+            <video id="result-video" controls crossorigin="anonymous">
+              <track id="result-track" kind="subtitles" srclang="fr" label="Français" default />
+            </video>
+          </div>
+
+          <div class="editor-header">
+            <div>
+              <h3>Sous-titres générés (modifiables)</h3>
+              <p>Tu peux corriger une phrase française puis cliquer sur « Régénérer la vidéo » sans refaire la transcription.</p>
+            </div>
+            <button id="rerender-btn" type="button" class="btn-secondary">
+              Régénérer la vidéo
+            </button>
+          </div>
+
+          <div id="segments-list" class="segments-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modale de repli si serveur lancé sur bureau isolé -->
+  <div id="folder-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="folder-modal-title">Choisir le dossier d'arrivée</h3>
+        <button id="folder-close-btn" type="button" class="btn-secondary btn-compact">✕</button>
+      </div>
+      <div id="folder-isolated-note" class="mini-status hidden">
+        Serveur actif depuis l'assistant (bureau Windows isolé). Pour la fenêtre Windows native, lance directement <code>Lancer_Traducteur.bat</code>.
+      </div>
+      <div id="folder-shortcuts" class="folder-shortcuts"></div>
+      <div class="folder-nav">
+        <button id="folder-up-btn" type="button" class="btn-secondary btn-compact">⬆ Parent</button>
+        <input id="folder-current-input" type="text" readonly />
+      </div>
+      <div id="folder-list" class="folder-list"></div>
+      <div class="folder-create">
+        <input id="folder-new-name" type="text" placeholder="Nom d'un nouveau sous-dossier..." />
+        <button id="folder-create-btn" type="button" class="btn-secondary btn-compact">+ Créer</button>
+      </div>
+      <div class="modal-footer">
+        <button id="folder-cancel-btn" type="button" class="btn-secondary">Annuler</button>
+        <button id="folder-select-btn" type="button" class="btn-primary">✓ Choisir ce dossier</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
