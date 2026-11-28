@@ -1,22 +1,143 @@
 # Traducteur Vidéo Multilingue · 100% Local
 
-Logiciel complet, responsive et autonome (sans API payante) pour traduire, sous-titrer et doubler des vidéos localement sur Windows :
+Logiciel complet, responsive et autonome (sans API payante) pour transcrire, traduire, sous-titrer et doubler des vidéos localement :
 
-- **12 langues sources (+ détection automatique)** avec `faster-whisper` (`tiny`, `base`, `small`, `medium` ; modèle `.en` spécialisé pour l'anglais)
+- **12 langues sources (+ détection automatique)** via `faster-whisper` (`tiny`, `base`, `small`, `medium` ; modèle `.en` spécialisé pour l'anglais)
 - **9 langues cibles** avec traduction locale `Helsinki-NLP/opus-mt` (directe ou par pivot anglais automatique) : Français, Anglais, Espagnol, Allemand, Italien, Portugais, Néerlandais, Russe, Arabe
 - **Doublage vocal neural** via `Piper TTS` (avec **aperçu audio instantané** avant lancement et voix `★ Haute qualité`)
 - **Mixage audio 48 kHz** avec conservation atténuée et *ducking* du fond sonore original
 - **3 profils de qualité vidéo & audio** : Studio Maximale (`CRF 15`, `320 kbps`), Haute qualité (`CRF 18`, `256 kbps`), Équilibrée (`CRF 21`, `192 kbps`), ou copie vidéo directe (`-c:v copy`) sans incrustation
-- **Interface web responsive** : glisser-déposer, choix du dossier de sortie (fenêtre Windows native via `Lancer_Traducteur.bat`), nommage automatique `<nom>_<lang>.mp4` et `<nom>_<lang>.srt`, lecteur intégré et éditeur de sous-titres avec régénération rapide
+- **Interface web responsive** : glisser-déposer, sélecteur de dossier de sortie, nommage automatique `<nom>_<lang>.mp4` et `<nom>_<lang>.srt`, lecteur intégré et éditeur de sous-titres avec régénération rapide
 
-## Prérequis & Lancement rapide (Windows)
+---
 
-1. Installer les dépendances Python (ex. via `uv sync` ou dans `..\pyvideotrans\.venv`).
-2. Double-cliquer sur **`Lancer_Traducteur.bat`** ou exécuter :
+## Prérequis communs
 
+- **Python** : `3.10`, `3.11` ou `3.12`
+- **Git** (pour cloner le dépôt)
+- **Espace disque** : ~2 à 4 Go pour l'environnement Python (`torch`, `faster-whisper`, etc.) + ~500 Mo à 2 Go selon les modèles IA téléchargés
+- **Connexion Internet** : uniquement lors de l'installation des dépendances et au premier téléchargement de chaque modèle/voix (ensuite tout fonctionne hors ligne)
+- **Dépendances Python** : listées dans [`requirements.txt`](requirements.txt) et [`pyproject.toml`](pyproject.toml) (`fastapi`, `uvicorn`, `python-multipart`, `faster-whisper`, `transformers`, `sentencepiece`, `torch`, `piper-tts`, `imageio-ffmpeg`, `numpy`, `soundfile`, `huggingface-hub`, `srt`).
+
+---
+
+## Installation & Lancement selon le système
+
+### 1. Windows (10 / 11)
+
+#### Outils à installer
+- [Python 3.10–3.12](https://www.python.org/downloads/windows/) *(cocher **Add Python to PATH** lors de l'installation ; inclut `tkinter` pour la fenêtre Windows **Parcourir**)*
+- [Git for Windows](https://git-scm.com/download/win)
+- *(Optionnel, recommandé)* [uv](https://docs.astral.sh/uv/) pour une installation plus rapide :
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+- *(Optionnel)* `FFmpeg` : déjà embarqué automatiquement par `imageio-ffmpeg`, aucune installation manuelle requise.
+
+#### Étapes jusqu'au lancement
 ```powershell
+git clone https://github.com/hermannkeke007/traducteur-video.git
+cd traducteur-video
+
+# Option A : avec uv (recommandé)
+uv sync
+
+# Option B : avec pip classique
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**Lancement :**
+- Double-clique sur **`Lancer_Traducteur.bat`**, ou exécute :
+  ```powershell
+  # Avec uv
+  uv run python app.py --open
+
+  # Ou avec .venv
+  .\.venv\Scripts\python.exe app.py --open
+  ```
+
+---
+
+### 2. macOS (Apple Silicon / Intel)
+
+#### Outils à installer (via Homebrew)
+```bash
+brew install git python@3.11 python-tk@3.11 ffmpeg
+```
+*(Optionnel : `brew install uv`)*
+
+#### Étapes jusqu'au lancement
+```bash
+git clone https://github.com/hermannkeke007/traducteur-video.git
+cd traducteur-video
+
+# Option A : avec uv
+uv sync
+uv run python app.py --open
+
+# Option B : avec pip classique
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 python app.py --open
 ```
 
-Puis ouvrir `http://127.0.0.1:8765` si le navigateur ne s'ouvre pas automatiquement.
-Les modèles locaux sont téléchargés automatiquement dans `models/` lors de la première utilisation de chaque langue/voix.
+---
+
+### 3. Linux (Ubuntu / Debian / Fedora / Arch)
+
+> Sur Linux, `libsndfile1` (pour `soundfile`), `python3-tk` (pour le bouton **Parcourir**) et `ffmpeg` doivent être installés au niveau du système.
+
+#### Dépendances système à installer
+- **Ubuntu / Debian** :
+  ```bash
+  sudo apt update
+  sudo apt install -y git python3 python3-venv python3-pip python3-tk ffmpeg libsndfile1
+  ```
+- **Fedora** :
+  ```bash
+  sudo dnf install -y git python3 python3-tkinter ffmpeg libsndfile
+  ```
+- **Arch Linux** :
+  ```bash
+  sudo pacman -S --needed git python tk ffmpeg libsndfile
+  ```
+
+#### Étapes jusqu'au lancement
+```bash
+git clone https://github.com/hermannkeke007/traducteur-video.git
+cd traducteur-video
+
+# Option A : avec uv
+uv sync
+uv run python app.py --open
+
+# Option B : avec pip classique
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python3 app.py --open
+```
+
+---
+
+## Pré-télécharger les modèles par défaut (optionnel)
+
+Par défaut, les modèles se téléchargent automatiquement lors de la première traduction.  
+Si tu veux préparer les modèles de base (`Whisper base.en`, traducteur `opus-mt-en-fr`, voix `fr_FR-siwis-medium`) avant la première vidéo :
+
+```bash
+python setup_models.py
+```
+
+---
+
+## Accès à l'application & Tests
+
+- **Interface web locale** : http://127.0.0.1:8765 (ouverte automatiquement avec `--open`)
+- **Tests unitaires** :
+  ```bash
+  python -m unittest -v tests/test_app_and_media.py
+  ```

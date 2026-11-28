@@ -351,6 +351,10 @@ def open_folder(payload: FolderRequest) -> dict:
     target.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         os.startfile(str(target))  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
     return {"ok": True, "path": str(target)}
 
 
