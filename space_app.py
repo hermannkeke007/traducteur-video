@@ -202,11 +202,11 @@ def build_demo() -> gr.Blocks:
                     bg_dd = gr.Dropdown(
                         label="Fond sonore original",
                         choices=[
-                            ("Discret (15 % · Recommandé)", 0.15),
+                            ("Muet (voix doublée seule · Recommandé)", 0.0),
+                            ("Discret (15 %)", 0.15),
                             ("Présent (30 %)", 0.30),
-                            ("Muet (voix doublée seule)", 0.0),
                         ],
-                        value=0.15,
+                        value=0.0,
                     )
                     sub_mode_dd = gr.Dropdown(
                         label="Sous-titres incrustés",

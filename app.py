@@ -459,7 +459,7 @@ async def create_job(
     target_lang: str = Form("fr"),
     whisper_model: str = Form("base"),
     voice_id: str = Form("fr_FR-siwis-medium"),
-    background_volume: float = Form(0.15),
+    background_volume: float = Form(0.0),
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
     output_dir: str = Form(""),

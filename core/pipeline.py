@@ -34,7 +34,7 @@ class JobOptions:
     target_lang: str = "fr"
     whisper_model: str = "base"
     voice_id: str = "fr_FR-siwis-medium"
-    background_volume: float = 0.15
+    background_volume: float = 0.0
     subtitle_mode: str = "target"  # "target" (ou "fr") ou "bilingual"
     video_quality: str = "high"  # "ultra" | "high" | "balanced"
     output_dir: Path | None = None
