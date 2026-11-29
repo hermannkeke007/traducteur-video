@@ -52,10 +52,20 @@ let pollTimer = null;
 let currentSegments = [];
 let lastOutputDir = "";
 let allVoices = [];
+let isPublicMode = false;
 
 async function loadConfig() {
   const res = await fetch("/api/config");
   const data = await res.json();
+
+  isPublicMode = Boolean(data.public_mode);
+  const outputDirField = outputDirInput.closest(".field");
+  if (outputDirField) {
+    outputDirField.classList.toggle("hidden", isPublicMode);
+  }
+  if (resultOpenFolderBtn) {
+    resultOpenFolderBtn.classList.toggle("hidden", isPublicMode);
+  }
 
   allVoices = data.voices || [];
   sourceLangSel.innerHTML = (data.source_languages || [])
@@ -457,7 +467,7 @@ function renderResults(job) {
   lastOutputDir = job.output_dir || "";
 
   const savedTarget = job.output_video_path || job.output_srt_path || lastOutputDir;
-  if (savedTarget) {
+  if (!isPublicMode && savedTarget) {
     savedPathBanner.classList.remove("hidden");
     savedPathText.textContent = savedTarget;
   } else {

@@ -11,6 +11,7 @@ import string
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import webbrowser
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from core.config import (
     DEFAULT_PORT,
     JOBS_DIR,
     PIPER_VOICES,
+    PUBLIC_MODE,
     QUALITY_PRESETS,
     SOURCE_LANGUAGES,
     TARGET_LANGUAGES,
@@ -159,6 +161,7 @@ def index() -> HTMLResponse:
 @app.get("/api/config")
 def get_config() -> dict:
     return {
+        "public_mode": PUBLIC_MODE,
         "default_output_dir": str(DEFAULT_OUTPUT_DIR),
         "source_languages": [
             {"code": l.code, "label": l.label} for l in SOURCE_LANGUAGES.values()
@@ -264,6 +267,8 @@ def _get_shortcuts() -> list[dict[str, str]]:
 
 @app.get("/api/folders")
 def list_folders(path: str = "") -> dict:
+    if PUBLIC_MODE:
+        raise HTTPException(status_code=403, detail="Exploration des dossiers désactivée en mode public.")
     target = Path(path.strip()).expanduser() if path.strip() else DEFAULT_OUTPUT_DIR
     if not _safe_is_dir(target):
         target = DEFAULT_OUTPUT_DIR if _safe_is_dir(DEFAULT_OUTPUT_DIR) else Path.home()
@@ -289,6 +294,8 @@ def list_folders(path: str = "") -> dict:
 
 @app.post("/api/folders/create")
 def create_folder(payload: CreateFolderRequest) -> dict:
+    if PUBLIC_MODE:
+        raise HTTPException(status_code=403, detail="Création de dossier désactivée en mode public.")
     name = payload.name.strip().strip("\\/")
     if not name or name in (".", "..") or any(c in name for c in '<>:"|?*'):
         raise HTTPException(status_code=400, detail="Nom de dossier invalide.")
@@ -305,6 +312,8 @@ def create_folder(payload: CreateFolderRequest) -> dict:
 
 @app.post("/api/browse-folder")
 def browse_folder(payload: FolderRequest | None = None) -> dict:
+    if PUBLIC_MODE:
+        raise HTTPException(status_code=403, detail="Sélecteur local désactivé en mode public.")
     if not _is_interactive_default_desktop():
         return {"path": "", "isolated_desktop": True}
 
@@ -348,6 +357,8 @@ def browse_folder(payload: FolderRequest | None = None) -> dict:
 
 @app.post("/api/open-folder")
 def open_folder(payload: FolderRequest) -> dict:
+    if PUBLIC_MODE:
+        raise HTTPException(status_code=403, detail="Ouverture de dossier désactivée en mode public.")
     target = Path(payload.path.strip() or str(DEFAULT_OUTPUT_DIR)).resolve()
     target.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
@@ -357,6 +368,20 @@ def open_folder(payload: FolderRequest) -> dict:
     else:
         subprocess.Popen(["xdg-open", str(target)])
     return {"ok": True, "path": str(target)}
+
+
+def _cleanup_old_jobs(max_age_seconds: int = 7200) -> None:
+    """Supprime les dossiers temporaires trop anciens en mode serveur public."""
+    if not PUBLIC_MODE:
+        return
+    now = time.time()
+    for child in JOBS_DIR.iterdir():
+        if child.is_dir():
+            try:
+                if now - child.stat().st_mtime > max_age_seconds:
+                    shutil.rmtree(child, ignore_errors=True)
+            except OSError:
+                pass
 
 
 @app.post("/api/jobs")
@@ -386,15 +411,20 @@ async def create_job(
     if output_mode not in ("dub_and_burn_subs", "dub_only", "burn_subs_only", "srt_only"):
         raise HTTPException(status_code=400, detail="Mode de sortie invalide.")
 
-    target_output_dir = Path(output_dir.strip()).expanduser() if output_dir.strip() else DEFAULT_OUTPUT_DIR
-    try:
-        target_output_dir.mkdir(parents=True, exist_ok=True)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Dossier de sortie invalide : {exc}") from exc
-
+    _cleanup_old_jobs()
     job_id = uuid.uuid4().hex[:10]
     job_dir = JOBS_DIR / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
+
+    if PUBLIC_MODE:
+        target_output_dir = job_dir / "output"
+        target_output_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        target_output_dir = Path(output_dir.strip()).expanduser() if output_dir.strip() else DEFAULT_OUTPUT_DIR
+        try:
+            target_output_dir.mkdir(parents=True, exist_ok=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Dossier de sortie invalide : {exc}") from exc
 
     safe_name = Path(video.filename or "video.mp4").name
     input_path = job_dir / f"input_{safe_name}"
@@ -623,13 +653,13 @@ def _is_port_in_use(host: str, port: int) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serveur Traducteur Vidéo Multilingue")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="0.0.0.0" if PUBLIC_MODE else "127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--open", action="store_true", help="Ouvre automatiquement le navigateur")
     args = parser.parse_args()
 
     url = f"http://{args.host}:{args.port}"
-    if _is_port_in_use(args.host, args.port):
+    if not PUBLIC_MODE and _is_port_in_use(args.host, args.port):
         print(f"Traducteur Vidéo est déjà actif sur {url}")
         if args.open:
             webbrowser.open(url)

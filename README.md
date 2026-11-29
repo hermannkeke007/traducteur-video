@@ -1,3 +1,12 @@
+---
+title: Traducteur Vidéo Multilingue
+emoji: 🎬
+colorFrom: blue
+colorTo: cyan
+sdk: docker
+app_port: 7860
+---
+
 # Traducteur Vidéo Multilingue · 100% Local
 
 Logiciel complet, responsive et autonome (sans API payante) pour transcrire, traduire, sous-titrer et doubler des vidéos localement :
@@ -114,3 +123,15 @@ python setup_models.py
   ```bash
   python -m unittest -v tests/test_app_and_media.py
   ```
+
+---
+
+## Déployer sur Hugging Face Spaces (Docker · CPU Basic gratuit)
+
+1. Crée un Space sur https://huggingface.co/new-space en choisissant **Docker** (template *Blank*) et **CPU basic (16 GB RAM · Free)**.
+2. Pousse ce dépôt (qui contient déjà le `Dockerfile` et les métadonnées `sdk: docker` / `app_port: 7860` en tête de ce `README.md`) vers le dépôt Git de ton Space :
+   ```bash
+   git remote add hf https://huggingface.co/spaces/<TON_PSEUDO>/<NOM_DU_SPACE>
+   git push hf main
+   ```
+3. Sur Hugging Face Spaces, `PUBLIC_MODE=1` et le port `7860` sont activés automatiquement (le fonctionnement local sur ton PC reste inchangé).

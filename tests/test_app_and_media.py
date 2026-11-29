@@ -212,6 +212,8 @@ class TestPipelineAndWebAPI(unittest.TestCase):
         self.assertIn("Traducteur Vidéo", resp_html.body.decode("utf-8"))
 
         cfg = web_app.get_config()
+        self.assertIn("public_mode", cfg)
+        self.assertFalse(cfg["public_mode"])
         self.assertIn("default_output_dir", cfg)
         self.assertIn("quality_presets", cfg)
         self.assertEqual(len(cfg["quality_presets"]), 3)
@@ -243,6 +245,14 @@ class TestPipelineAndWebAPI(unittest.TestCase):
             listed = web_app.list_folders(tmp_dir)
             self.assertEqual(listed["current"], str(Path(tmp_dir).resolve()))
             self.assertEqual([f["name"] for f in listed["folders"]], ["MesVideosFR"])
+
+        with patch("app.PUBLIC_MODE", True):
+            with self.assertRaises(HTTPException) as ctx_pub:
+                web_app.browse_folder(web_app.FolderRequest(path=""))
+            self.assertEqual(ctx_pub.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as ctx_pub2:
+                web_app.list_folders("")
+            self.assertEqual(ctx_pub2.exception.status_code, 403)
 
         with self.assertRaises(HTTPException) as ctx:
             web_app.get_job("inexistant")

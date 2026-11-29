@@ -410,4 +410,5 @@ DIRECT_MARIAN_MODELS: dict[tuple[str, str], str] = {
 }
 
 CPU_THREADS = max(1, min(os.cpu_count() or 4, 8))
-DEFAULT_PORT = 8765
+DEFAULT_PORT = int(os.environ.get("PORT", "8765"))
+PUBLIC_MODE = os.environ.get("PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
