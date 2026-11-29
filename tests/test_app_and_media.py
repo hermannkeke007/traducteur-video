@@ -209,7 +209,9 @@ class TestPipelineAndWebAPI(unittest.TestCase):
     def test_routes_and_voice_preview(self) -> None:
         resp_html = web_app.index()
         self.assertEqual(resp_html.status_code, 200)
-        self.assertIn("Traducteur Vidéo", resp_html.body.decode("utf-8"))
+        html_text = resp_html.body.decode("utf-8")
+        self.assertIn("Traducteur Vidéo", html_text)
+        self.assertIn("Hermann KEKE", html_text)
 
         cfg = web_app.get_config()
         self.assertIn("public_mode", cfg)

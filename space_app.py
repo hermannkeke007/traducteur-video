@@ -248,6 +248,10 @@ def build_demo() -> gr.Blocks:
             outputs=[video_out, files_out, subs_table, status_box],
         )
 
+        gr.Markdown(
+            "<p style='text-align:center;opacity:0.85;margin-top:16px;'>Développé par <strong>Hermann KEKE</strong></p>"
+        )
+
     return demo
 
 

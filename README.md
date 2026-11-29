@@ -136,3 +136,7 @@ python setup_models.py
    git push hf main
    ```
 3. Sur ton PC Windows, `Lancer_Traducteur.bat` continue de lancer ton interface web locale (`app.py`) sans aucun changement.
+
+---
+
+Développé par **Hermann KEKE**
