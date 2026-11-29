@@ -12,7 +12,6 @@ models/
 # Tâches temporaires et sorties générées
 jobs/
 sortie_fr/
-custom_glossary.json
 *.mp4
 *.mkv
 *.mov

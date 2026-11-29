@@ -80,7 +80,6 @@ def transcribe_audio(
     model_size: str = "base",
     total_duration: float = 0.0,
     domain: str = "network_telecom",
-    custom_glossary: list[dict[str, str]] | None = None,
     on_progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[TranscriptSegment], str]:
@@ -94,7 +93,6 @@ def transcribe_audio(
     prompt_hint = get_whisper_initial_prompt(
         "en" if source_lang == "auto" else source_lang,
         domain=domain,
-        custom_entries=custom_glossary,
     )
 
     segments_iter, info = model.transcribe(
@@ -117,11 +115,7 @@ def transcribe_audio(
         if cancel_check and cancel_check():
             raise InterruptedError("Tâche annulée par l'utilisateur.")
 
-        text = normalize_technical_terms(
-            " ".join(seg.text.strip().split()),
-            domain=domain,
-            custom_entries=custom_glossary,
-        )
+        text = normalize_technical_terms(" ".join(seg.text.strip().split()), domain=domain)
         if not text:
             continue
 

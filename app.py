@@ -41,12 +41,7 @@ from core.config import (
     WHISPER_MODELS,
 )
 from core.dubber import generate_voice_preview, synthesize_dubbed_track
-from core.glossary import (
-    DOMAIN_GLOSSARIES,
-    load_custom_glossary,
-    parse_custom_glossary_json,
-    save_custom_glossary,
-)
+from core.glossary import DOMAIN_GLOSSARIES
 from core.media import get_video_info, mix_dubbed_with_background, render_final_video
 from core.pipeline import (
     JobOptions,
@@ -141,7 +136,6 @@ class JobState:
                 "subtitle_mode": self.options.subtitle_mode,
                 "video_quality": self.options.video_quality,
                 "domain_glossary": self.options.domain_glossary,
-                "custom_glossary": self.options.custom_glossary,
             },
             "files": files,
             "segments": segments,
@@ -233,7 +227,6 @@ def get_config() -> dict:
         "domain_glossaries": [
             {"id": k, "label": v} for k, v in DOMAIN_GLOSSARIES.items()
         ],
-        "custom_glossary": [] if PUBLIC_MODE else load_custom_glossary(),
         "voices": [
             {
                 "id": v.id,
@@ -262,37 +255,6 @@ def preview_voice(voice_id: str) -> FileResponse:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Impossible de générer l'aperçu vocal : {exc}") from exc
     return FileResponse(path=str(wav_path), media_type="audio/wav", filename=f"{voice_id}_apercu.wav")
-
-
-class CustomGlossaryItem(BaseModel):
-    term: str
-    translation: str = ""
-    pronunciation: str = ""
-
-
-class CustomGlossaryPayload(BaseModel):
-    entries: list[CustomGlossaryItem]
-
-
-@app.get("/api/glossary")
-def get_custom_glossary() -> dict:
-    return {
-        "entries": [] if PUBLIC_MODE else load_custom_glossary(),
-        "persistent": not PUBLIC_MODE,
-    }
-
-
-@app.put("/api/glossary")
-def update_custom_glossary(payload: CustomGlossaryPayload) -> dict:
-    if PUBLIC_MODE:
-        raise HTTPException(
-            status_code=403,
-            detail="Le dictionnaire serveur est désactivé en mode public.",
-        )
-    if len(payload.entries) > 200:
-        raise HTTPException(status_code=400, detail="Maximum 200 termes autorisés.")
-    cleaned = save_custom_glossary([e.model_dump() for e in payload.entries])
-    return {"entries": cleaned, "persistent": True}
 
 
 class FolderRequest(BaseModel):
@@ -579,15 +541,6 @@ def _validate_job_inputs(
     return base_whisper, target_output_dir
 
 
-def _resolve_custom_glossary_param(raw_json: str) -> list[dict[str, str]]:
-    if isinstance(raw_json, str) and raw_json.strip():
-        try:
-            return parse_custom_glossary_json(raw_json)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return [] if PUBLIC_MODE else load_custom_glossary()
-
-
 def _create_and_queue_single_job(
     video: UploadFile,
     output_mode: str,
@@ -601,7 +554,6 @@ def _create_and_queue_single_job(
     domain_glossary: str,
     target_output_dir: Path,
     separate_vocals: bool = False,
-    custom_entries: list[dict[str, str]] | None = None,
 ) -> JobState:
     safe_name = _sanitize_upload_filename(video.filename)
     job_id = uuid.uuid4().hex[:10]
@@ -626,7 +578,6 @@ def _create_and_queue_single_job(
         subtitle_mode=subtitle_mode if subtitle_mode in ("target", "fr", "bilingual") else "target",
         video_quality=video_quality,
         domain_glossary=domain_glossary,
-        custom_glossary=list(custom_entries or []),
         output_dir=final_output_dir,
         output_basename=Path(safe_name).stem,
     )
@@ -656,21 +607,17 @@ async def create_job(
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
     domain_glossary: str = Form("network_telecom"),
-    custom_glossary: str = Form(""),
     output_dir: str = Form(""),
 ) -> dict:
     base_whisper, target_output_dir = _validate_job_inputs(
         output_mode, source_lang, target_lang, whisper_model,
         voice_id, background_volume, video_quality, domain_glossary, output_dir,
     )
-    custom_entries = _resolve_custom_glossary_param(custom_glossary)
     _cleanup_old_jobs()
     job = _create_and_queue_single_job(
         video, output_mode, source_lang, target_lang, base_whisper,
         voice_id, background_volume, subtitle_mode, video_quality,
-        domain_glossary, target_output_dir,
-        separate_vocals=separate_vocals,
-        custom_entries=custom_entries,
+        domain_glossary, target_output_dir, separate_vocals=separate_vocals,
     )
     return {"job_id": job.job_id}
 
@@ -688,7 +635,6 @@ async def create_batch(
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
     domain_glossary: str = Form("network_telecom"),
-    custom_glossary: str = Form(""),
     output_dir: str = Form(""),
 ) -> dict:
     max_files = 20 if PUBLIC_MODE else 100
@@ -701,7 +647,6 @@ async def create_batch(
         output_mode, source_lang, target_lang, whisper_model,
         voice_id, background_volume, video_quality, domain_glossary, output_dir,
     )
-    custom_entries = _resolve_custom_glossary_param(custom_glossary)
     _cleanup_old_jobs()
 
     batch_id = uuid.uuid4().hex[:10]
@@ -710,9 +655,7 @@ async def create_batch(
         job = _create_and_queue_single_job(
             vid, output_mode, source_lang, target_lang, base_whisper,
             voice_id, background_volume, subtitle_mode, video_quality,
-            domain_glossary, target_output_dir,
-            separate_vocals=separate_vocals,
-            custom_entries=custom_entries,
+            domain_glossary, target_output_dir, separate_vocals=separate_vocals,
         )
         created_jobs.append(job)
 
@@ -893,7 +836,6 @@ def rerender_job(job_id: str, payload: RerenderRequest) -> dict:
                     total_duration=info.duration,
                     voice_id=job.options.voice_id,
                     domain=job.options.domain_glossary,
-                    custom_glossary=job.options.custom_glossary,
                     on_progress=lambda r, m: _update_job_progress(job, "Doublage", 65.0 + r * 20.0, m),
                     cancel_check=lambda: job.cancelled,
                 )

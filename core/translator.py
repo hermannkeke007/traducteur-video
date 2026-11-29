@@ -103,7 +103,6 @@ def translate_segments(
     target_lang: str = "fr",
     batch_size: int = 16,
     domain: str = "network_telecom",
-    custom_glossary: list[dict[str, str]] | None = None,
     on_progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> list[TranscriptSegment]:
@@ -114,12 +113,7 @@ def translate_segments(
     route = get_translation_route(source_lang, target_lang)
     if not route:
         for seg in segments:
-            seg.text_fr = normalize_technical_terms(
-                seg.text_en,
-                domain=domain,
-                custom_entries=custom_glossary,
-                apply_translation=True,
-            )
+            seg.text_fr = normalize_technical_terms(seg.text_en, domain=domain)
         if on_progress:
             on_progress(1.0, "Même langue source et cible : texte conservé.")
         return segments
@@ -151,12 +145,7 @@ def translate_segments(
         )
 
     for seg, translated in zip(segments, current_texts):
-        seg.text_fr = normalize_technical_terms(
-            translated,
-            domain=domain,
-            custom_entries=custom_glossary,
-            apply_translation=True,
-        )
+        seg.text_fr = normalize_technical_terms(translated, domain=domain)
 
     if on_progress:
         on_progress(1.0, f"Traduction terminée ({len(segments)} phrases).")

@@ -2,19 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import re
-from pathlib import Path
-from typing import Any
-
-from .config import CUSTOM_GLOSSARY_PATH
 
 DOMAIN_GLOSSARIES: dict[str, str] = {
     "network_telecom": "Réseaux et Télécoms",
     "general": "Général",
 }
-
-MAX_CUSTOM_GLOSSARY_ENTRIES = 200
 
 # Amorce concise (< 220 tokens) pour guider Whisper sur les sigles et commandes réseaux/télécoms
 _NETWORK_WHISPER_PROMPT_EN = (
@@ -161,119 +154,22 @@ _FR_LETTER_SOUNDS = {
 }
 
 
-def sanitize_custom_glossary(entries: list[dict[str, Any]] | None) -> list[dict[str, str]]:
-    """Nettoie, borne et déduplique les entrées du dictionnaire personnalisé."""
-    if not entries:
-        return []
-    dedup: dict[str, dict[str, str]] = {}
-    for raw in entries:
-        if not isinstance(raw, dict):
-            continue
-        term = " ".join(str(raw.get("term", "")).strip().split())[:80]
-        if not term:
-            continue
-        translation = " ".join(str(raw.get("translation", "")).strip().split())[:120]
-        pronunciation = " ".join(str(raw.get("pronunciation", "")).strip().split())[:120]
-        dedup[term.lower()] = {
-            "term": term,
-            "translation": translation,
-            "pronunciation": pronunciation,
-        }
-        if len(dedup) >= MAX_CUSTOM_GLOSSARY_ENTRIES:
-            break
-    return list(dedup.values())
+def get_whisper_initial_prompt(source_lang: str, domain: str = "network_telecom") -> str | None:
+    """Retourne un prompt d'amorçage Whisper adapté au domaine."""
+    if domain != "network_telecom":
+        return None
+    if source_lang == "fr":
+        return _NETWORK_WHISPER_PROMPT_FR
+    return _NETWORK_WHISPER_PROMPT_EN
 
 
-def parse_custom_glossary_json(raw: str | None) -> list[dict[str, str]]:
-    """Parse et valide une chaîne JSON représentant le dictionnaire personnalisé."""
-    if not raw or not raw.strip():
-        return []
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Format JSON du dictionnaire personnalisé invalide.") from exc
-    if not isinstance(parsed, list):
-        raise ValueError("Le dictionnaire personnalisé doit être une liste d'entrées.")
-    return sanitize_custom_glossary(parsed)
-
-
-def load_custom_glossary(path: Path | None = None) -> list[dict[str, str]]:
-    """Charge le dictionnaire personnalisé depuis le disque (ou liste vide)."""
-    target = path or CUSTOM_GLOSSARY_PATH
-    if not target.exists():
-        return []
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return sanitize_custom_glossary(data)
-    except Exception:
-        pass
-    return []
-
-
-def save_custom_glossary(entries: list[dict[str, Any]], path: Path | None = None) -> list[dict[str, str]]:
-    """Sauvegarde le dictionnaire personnalisé nettoyé sur disque."""
-    cleaned = sanitize_custom_glossary(entries)
-    target = path or CUSTOM_GLOSSARY_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(cleaned, ensure_ascii=False, indent=2), encoding="utf-8")
-    return cleaned
-
-
-def _apply_exact_term_map(text: str, mapping: dict[str, str]) -> str:
-    """Remplace en une seule passe (insensible à la casse) chaque clé par sa cible exacte."""
-    if not text or not mapping:
-        return text
-    ordered_keys = sorted(mapping.keys(), key=len, reverse=True)
-    pattern = re.compile(
-        r"(?<!\w)(" + "|".join(re.escape(k) for k in ordered_keys) + r")(?!\w)",
-        re.IGNORECASE,
-    )
-    return pattern.sub(lambda m: mapping[m.group(1).lower()], text)
-
-
-def get_whisper_initial_prompt(
-    source_lang: str,
-    domain: str = "network_telecom",
-    custom_entries: list[dict[str, str]] | None = None,
-) -> str | None:
-    """Retourne un prompt d'amorçage Whisper adapté au domaine et au dictionnaire perso."""
-    base: str | None = None
-    if domain == "network_telecom":
-        base = _NETWORK_WHISPER_PROMPT_FR if source_lang == "fr" else _NETWORK_WHISPER_PROMPT_EN
-
-    terms = [e["term"] for e in sanitize_custom_glossary(custom_entries)[:40]]
-    if not terms:
-        return base
-    joined = ", ".join(terms)
-    if base:
-        return f"{base} Custom terms: {joined}."
-    return f"Key terms: {joined}."
-
-
-def normalize_technical_terms(
-    text: str,
-    domain: str = "network_telecom",
-    custom_entries: list[dict[str, str]] | None = None,
-    apply_translation: bool = False,
-) -> str:
-    """Normalise la casse des sigles et applique les règles du dictionnaire perso."""
-    if not text:
+def normalize_technical_terms(text: str, domain: str = "network_telecom") -> str:
+    """Normalise la casse des sigles réseaux et télécoms dans le texte (sous-titres)."""
+    if not text or domain != "network_telecom":
         return text
     out = text
-    if domain == "network_telecom":
-        for pattern, repl in _CANONICAL_ACRONYMS:
-            out = pattern.sub(repl, out)
-
-    cleaned = sanitize_custom_glossary(custom_entries)
-    if cleaned:
-        term_map: dict[str, str] = {}
-        for entry in cleaned:
-            target = entry["translation"] if (apply_translation and entry["translation"]) else entry["term"]
-            term_map[entry["term"].lower()] = target
-            if apply_translation and entry["translation"]:
-                term_map[entry["translation"].lower()] = entry["translation"]
-        out = _apply_exact_term_map(out, term_map)
+    for pattern, repl in _CANONICAL_ACRONYMS:
+        out = pattern.sub(repl, out)
     return out
 
 
@@ -284,56 +180,22 @@ def _spell_acronym(token: str, lang: str) -> str:
     return " ".join(list(token))
 
 
-def format_for_tts(
-    text: str,
-    target_lang: str = "fr",
-    domain: str = "network_telecom",
-    custom_entries: list[dict[str, str]] | None = None,
-) -> str:
+def format_for_tts(text: str, target_lang: str = "fr", domain: str = "network_telecom") -> str:
     """Prépare un texte traduit pour la synthèse vocale Piper sans altérer les sous-titres."""
-    if not text:
-        return text
-    cleaned = sanitize_custom_glossary(custom_entries)
-    if domain != "network_telecom" and not cleaned:
+    if not text or domain != "network_telecom":
         return text
 
-    out = normalize_technical_terms(
-        text,
-        domain=domain,
-        custom_entries=cleaned,
-        apply_translation=True,
-    )
+    out = normalize_technical_terms(text, domain=domain)
+    if target_lang == "fr":
+        for pattern, repl in _FR_TTS_REPLACEMENTS:
+            out = pattern.sub(repl, out)
 
-    # Remplacements de prononciation du dictionnaire perso (protégés par jetons contre toute réécriture)
-    placeholders: dict[str, str] = {}
-    if cleaned:
-        pron_map: dict[str, str] = {}
-        for entry in cleaned:
-            pron = entry["pronunciation"]
-            if not pron:
-                continue
-            token = f"__CTTS_{len(placeholders)}__"
-            placeholders[token] = pron
-            pron_map[entry["term"].lower()] = token
-            if entry["translation"]:
-                pron_map[entry["translation"].lower()] = token
-        if pron_map:
-            out = _apply_exact_term_map(out, pron_map)
+    # Épelle tout sigle technique restant en majuscules (2 à 5 lettres, ex: BGP, VRF, ACL, CDP, LLDP)
+    def _replace_upper(match: re.Match[str]) -> str:
+        word = match.group(0)
+        if word in _FR_COMMON_UPPER_WORDS:
+            return word
+        return _spell_acronym(word, target_lang)
 
-    if domain == "network_telecom":
-        if target_lang == "fr":
-            for pattern, repl in _FR_TTS_REPLACEMENTS:
-                out = pattern.sub(repl, out)
-
-        # Épelle tout sigle technique restant en majuscules (2 à 5 lettres, ex: BGP, VRF, ACL, CDP, LLDP)
-        def _replace_upper(match: re.Match[str]) -> str:
-            word = match.group(0)
-            if word in _FR_COMMON_UPPER_WORDS:
-                return word
-            return _spell_acronym(word, target_lang)
-
-        out = re.sub(r"\b[A-Z]{2,5}\b", _replace_upper, out)
-
-    for token, pron in placeholders.items():
-        out = out.replace(token, pron)
+    out = re.sub(r"\b[A-Z]{2,5}\b", _replace_upper, out)
     return " ".join(out.split())

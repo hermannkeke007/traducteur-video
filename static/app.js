@@ -26,13 +26,6 @@ const dubExtraRow = document.getElementById("dub-extra-row");
 const bgVolumeSel = document.getElementById("bg-volume");
 const subtitleModeSel = document.getElementById("subtitle-mode");
 const domainGlossarySel = document.getElementById("domain-glossary");
-const glossTermInput = document.getElementById("gloss-term");
-const glossTranslationInput = document.getElementById("gloss-translation");
-const glossPronunciationInput = document.getElementById("gloss-pronunciation");
-const glossAddBtn = document.getElementById("gloss-add-btn");
-const customGlossaryList = document.getElementById("custom-glossary-list");
-const customGlossaryBadge = document.getElementById("custom-glossary-badge");
-const customGlossaryStatus = document.getElementById("custom-glossary-status");
 
 const emptyState = document.getElementById("empty-state");
 const selectedFilesBox = document.getElementById("selected-files-box");
@@ -68,103 +61,6 @@ let lastOutputDir = "";
 let allVoices = [];
 let isPublicMode = false;
 let latestBatchJobs = [];
-let customGlossaryEntries = [];
-
-function renderCustomGlossary() {
-  const count = customGlossaryEntries.length;
-  customGlossaryBadge.textContent = `${count} terme${count > 1 ? "s" : ""}`;
-  if (count === 0) {
-    customGlossaryList.innerHTML = "";
-    return;
-  }
-  customGlossaryList.innerHTML = customGlossaryEntries
-    .map((e, idx) => {
-      const parts = [];
-      if (e.translation) parts.push(`→ ${escapeHtml(e.translation)}`);
-      if (e.pronunciation) parts.push(`🔊 "${escapeHtml(e.pronunciation)}"`);
-      const meta = parts.length ? `<span class="glossary-entry-meta">${parts.join(" · ")}</span>` : "";
-      return `<div class="glossary-entry-row">
-        <div class="glossary-entry-main">
-          <strong>${escapeHtml(e.term)}</strong>
-          ${meta}
-        </div>
-        <button type="button" class="remove-file-btn" data-gloss-remove="${idx}" title="Supprimer">✕</button>
-      </div>`;
-    })
-    .join("");
-
-  customGlossaryList.querySelectorAll("[data-gloss-remove]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const idx = Number(btn.dataset.glossRemove);
-      customGlossaryEntries.splice(idx, 1);
-      await persistCustomGlossary();
-    });
-  });
-}
-
-async function persistCustomGlossary() {
-  try {
-    localStorage.setItem("customGlossaryEntries", JSON.stringify(customGlossaryEntries));
-  } catch {
-    // Stockage navigateur indisponible
-  }
-  renderCustomGlossary();
-
-  if (isPublicMode) {
-    customGlossaryStatus.textContent = "Enregistré dans ton navigateur pour tes prochains traitements.";
-    return;
-  }
-  try {
-    const res = await fetch("/api/glossary", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entries: customGlossaryEntries }),
-    });
-    if (res.ok) {
-      const payload = await res.json();
-      customGlossaryEntries = payload.entries || customGlossaryEntries;
-      renderCustomGlossary();
-      customGlossaryStatus.textContent = "Dictionnaire sauvegardé localement.";
-    }
-  } catch {
-    customGlossaryStatus.textContent = "Enregistré dans le navigateur.";
-  }
-}
-
-async function addCustomGlossaryEntry() {
-  const term = glossTermInput.value.trim();
-  const translation = glossTranslationInput.value.trim();
-  const pronunciation = glossPronunciationInput.value.trim();
-  if (!term) {
-    customGlossaryStatus.textContent = "Saisis d'abord un mot ou un sigle.";
-    glossTermInput.focus();
-    return;
-  }
-  const existingIdx = customGlossaryEntries.findIndex(
-    (e) => e.term.toLowerCase() === term.toLowerCase()
-  );
-  const entry = { term, translation, pronunciation };
-  if (existingIdx >= 0) {
-    customGlossaryEntries[existingIdx] = entry;
-  } else {
-    customGlossaryEntries.push(entry);
-  }
-  glossTermInput.value = "";
-  glossTranslationInput.value = "";
-  glossPronunciationInput.value = "";
-  await persistCustomGlossary();
-  glossTermInput.focus();
-}
-
-glossAddBtn.addEventListener("click", addCustomGlossaryEntry);
-[glossTermInput, glossTranslationInput, glossPronunciationInput].forEach((input) => {
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      addCustomGlossaryEntry();
-    }
-  });
-});
 
 async function loadConfig() {
   const res = await fetch("/api/config");
@@ -202,20 +98,6 @@ async function loadConfig() {
 
   const savedDir = localStorage.getItem("preferredOutputDir");
   outputDirInput.value = savedDir || data.default_output_dir || "";
-
-  let localEntries = [];
-  try {
-    localEntries = JSON.parse(localStorage.getItem("customGlossaryEntries") || "[]");
-    if (!Array.isArray(localEntries)) localEntries = [];
-  } catch {
-    localEntries = [];
-  }
-  if (!isPublicMode && Array.isArray(data.custom_glossary) && data.custom_glossary.length > 0) {
-    customGlossaryEntries = data.custom_glossary;
-  } else {
-    customGlossaryEntries = localEntries;
-  }
-  renderCustomGlossary();
 
   updateVoicesForTarget();
   updateModeVisibility();
@@ -597,7 +479,6 @@ form.addEventListener("submit", async (e) => {
   }
   formData.append("subtitle_mode", subtitleModeSel.value);
   formData.append("domain_glossary", domainGlossarySel.value);
-  formData.append("custom_glossary", JSON.stringify(customGlossaryEntries));
   formData.append("output_dir", outputDirInput.value.trim());
 
   try {
