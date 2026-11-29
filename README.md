@@ -2,7 +2,7 @@
 title: Traducteur Vidéo Multilingue
 emoji: 🎬
 colorFrom: blue
-colorTo: cyan
+colorTo: indigo
 sdk: gradio
 app_file: space_app.py
 python_version: "3.10"
