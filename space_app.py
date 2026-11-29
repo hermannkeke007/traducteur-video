@@ -150,7 +150,14 @@ def build_demo() -> gr.Blocks:
 
         with gr.Row():
             with gr.Column(scale=5):
-                video_in = gr.Video(label="1. Vidéo source", sources=["upload"])
+                video_in = gr.File(
+                    label="1. Vidéo source (MP4, MKV, MOV, AVI, WebM, TS...)",
+                    file_types=[
+                        ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v",
+                        ".ts", ".mts", ".m2ts", ".flv", ".wmv", ".mpg", ".mpeg",
+                    ],
+                    type="filepath",
+                )
                 with gr.Row():
                     src_dd = gr.Dropdown(
                         label="Langue source",

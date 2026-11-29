@@ -179,7 +179,11 @@ def index() -> HTMLResponse:
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon() -> FileResponse:
-    return FileResponse(path=str(STATIC_DIR / "app.ico"), media_type="image/x-icon")
+    return FileResponse(
+        path=str(STATIC_DIR / "app.ico"),
+        media_type="image/x-icon",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/api/config")
@@ -402,7 +406,7 @@ def _sanitize_upload_filename(raw_name: str | None) -> str:
     if ext not in ALLOWED_MEDIA_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Extension non autorisée ({ext or 'aucune'}). Formats acceptés : MP4, MKV, MOV, AVI, WebM.",
+            detail=f"Extension non autorisée ({ext or 'aucune'}). Formats acceptés : MP4, MKV, MOV, AVI, WebM, TS.",
         )
     stem = re.sub(r"[^A-Za-z0-9._ -]", "_", p.stem).strip(" .-")
     if not stem:

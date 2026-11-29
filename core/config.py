@@ -414,5 +414,6 @@ DEFAULT_PORT = int(os.environ.get("PORT", "8765"))
 PUBLIC_MODE = os.environ.get("PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "500" if PUBLIC_MODE else "4096"))
 ALLOWED_MEDIA_EXTENSIONS = {
-    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".mp3", ".wav", ".aac", ".ogg",
+    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".mts", ".m2ts",
+    ".flv", ".wmv", ".mpg", ".mpeg", ".mp3", ".wav", ".aac", ".ogg",
 }

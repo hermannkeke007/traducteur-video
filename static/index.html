@@ -4,15 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Traducteur Vidéo Multilingue · 100% Local</title>
-  <link rel="icon" type="image/png" href="/static/logo.png" />
-  <link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/static/logo.png?v=3" />
+  <link rel="shortcut icon" href="/favicon.ico?v=3" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <img src="/static/logo.png" alt="Logo Traducteur Vidéo" class="brand-logo" />
+        <img src="/static/logo.png?v=3" alt="Logo Traducteur Vidéo" class="brand-logo" />
         <div>
           <h1>Traducteur Vidéo</h1>
           <p>Transcription, traduction, sous-titres et doublage vocal 100% local</p>
@@ -28,12 +28,12 @@
 
         <form id="translate-form">
           <div id="dropzone" class="dropzone" tabindex="0">
-            <input id="video-input" type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.webm" hidden />
+            <input id="video-input" type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.webm,.ts,.m2ts,.mts,.m4v,.flv,.wmv,.mpg,.mpeg" hidden />
             <div class="dropzone-icon">🎬</div>
             <div id="dropzone-label" class="dropzone-label">
               Glisse une vidéo ici ou <span>clique pour choisir</span>
             </div>
-            <div id="file-meta" class="file-meta">MP4, MKV, MOV, AVI, WebM</div>
+            <div id="file-meta" class="file-meta">MP4, MKV, MOV, AVI, WebM, TS</div>
           </div>
 
           <div class="field-row">

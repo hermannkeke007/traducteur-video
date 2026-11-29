@@ -260,9 +260,46 @@ class TestPipelineAndWebAPI(unittest.TestCase):
 
         fav = web_app.favicon()
         self.assertTrue(Path(fav.path).exists())
+        self.assertTrue((ROOT / "static" / "logo.png").read_bytes().startswith(b"\x89PNG"))
+        self.assertTrue((ROOT / "static" / "app.ico").read_bytes().startswith(b"\x00\x00\x01\x00"))
 
         for asset in ("index.html", "styles.css", "app.js", "logo.png", "app.ico"):
             self.assertTrue((ROOT / "static" / asset).exists(), f"Missing {asset}")
+
+    def test_mpeg_ts_video_support(self) -> None:
+        self.assertEqual(web_app._sanitize_upload_filename("emission_tv.ts"), "emission_tv.ts")
+        self.assertEqual(web_app._sanitize_upload_filename("capture.m2ts"), "capture.m2ts")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            sample_ts = work / "sample.ts"
+            proc = subprocess.run(
+                [
+                    get_ffmpeg_exe(),
+                    "-hide_banner",
+                    "-y",
+                    "-f", "lavfi", "-i", "testsrc=duration=1.5:size=320x240:rate=24",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5:sample_rate=22050",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-f", "mpegts", "-shortest",
+                    str(sample_ts),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            info = get_video_info(sample_ts)
+            self.assertTrue(info.has_audio)
+            wav = extract_audio_wav(sample_ts, work / "ts_16k.wav", sample_rate=16000)
+            self.assertTrue(wav.exists())
+            out_mp4 = render_final_video(
+                input_video=sample_ts,
+                output_video=work / "sample_fr.mp4",
+                work_dir=work,
+                dubbed_audio_wav=wav,
+                burn_subtitles=False,
+            )
+            self.assertTrue(out_mp4.exists())
 
 
 class TestSecurityHardening(unittest.TestCase):
