@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 DOMAIN_GLOSSARIES: dict[str, str] = {
-    "network_telecom": "Réseaux & Télécoms (Cisco, OSPF, BGP, VLAN, 5G...)",
-    "general": "Général (standard)",
+    "network_telecom": "Réseaux et Télécoms",
+    "general": "Général",
 }
 
 # Amorce concise (< 220 tokens) pour guider Whisper sur les sigles et commandes réseaux/télécoms
