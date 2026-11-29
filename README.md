@@ -40,6 +40,9 @@ git clone https://github.com/hermannkeke007/traducteur-video.git
 cd traducteur-video
 .\Lancer_Traducteur.bat
 ```
+**Lancement :**
+- Double-clique sur **`Lancer_Traducteur.bat`** pour lancer directement.
+- Ou double-clique sur **`Installer_Bureau_Win11.bat`** pour installer les dépendances et créer le raccourci **Traducteur Video** directement sur ton **Bureau Windows 11**.
 > **Installation automatique** : au premier lancement, `Lancer_Traducteur.bat` crée `.venv` et télécharge automatiquement toutes les dépendances (`uv sync` ou `pip install -r requirements.txt`), puis ouvre l'application dans le navigateur. Les lancements suivants sont instantanés.
 
 ---

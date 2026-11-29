@@ -72,4 +72,4 @@ if errorlevel 1 (
 
 echo Demarrage de Traducteur Video Multilingue...
 "%PY%" app.py --open
-pause
+if errorlevel 1 pause

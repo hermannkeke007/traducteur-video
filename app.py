@@ -6,6 +6,7 @@ import argparse
 import ctypes
 import os
 import shutil
+import socket
 import string
 import subprocess
 import sys
@@ -614,15 +615,27 @@ def get_job_file(job_id: str, kind: str, download: bool = False) -> FileResponse
     return FileResponse(path=str(path), media_type=media_type)
 
 
+def _is_port_in_use(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.4)
+        return s.connect_ex((host, port)) == 0
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serveur Traducteur Vidéo EN -> FR")
+    parser = argparse.ArgumentParser(description="Serveur Traducteur Vidéo Multilingue")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--open", action="store_true", help="Ouvre automatiquement le navigateur")
     args = parser.parse_args()
 
     url = f"http://{args.host}:{args.port}"
-    print(f"Traducteur Vidéo EN -> FR démarré sur {url}")
+    if _is_port_in_use(args.host, args.port):
+        print(f"Traducteur Vidéo est déjà actif sur {url}")
+        if args.open:
+            webbrowser.open(url)
+        return
+
+    print(f"Traducteur Vidéo Multilingue démarré sur {url}")
     if args.open:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
 
