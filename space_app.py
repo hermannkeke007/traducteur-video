@@ -249,7 +249,7 @@ def build_demo() -> gr.Blocks:
         )
 
         gr.Markdown(
-            "<p style='text-align:center;opacity:0.85;margin-top:16px;'>Développé par <strong>Hermann KEKE</strong></p>"
+            "<p style='text-align:center;opacity:0.85;margin-top:16px;'>Developed by <strong>Hermann KEKE</strong></p>"
         )
 
     return demo

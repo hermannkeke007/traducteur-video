@@ -51,9 +51,8 @@ cd traducteur-video
 .\Lancer_Traducteur.bat
 ```
 **Lancement :**
-- Double-clique sur **`Lancer_Traducteur.bat`** pour lancer directement.
-- Ou double-clique sur **`Installer_Bureau_Win11.bat`** pour installer Python/dépendances si besoin et créer le raccourci **Traducteur Video** directement sur ton **Bureau Windows 11**.
-> **Installation guidée 100 % automatique** : si Python n'est pas encore installé sur le PC, le lanceur propose de le télécharger et l'installer automatiquement (via `winget` ou `uv`), puis crée `.venv` et télécharge toutes les dépendances (`requirements.txt`), avant d'ouvrir l'application dans le navigateur. Les lancements suivants sont instantanés.
+- Double-clique sur **`Lancer_Traducteur.bat`** (ou **`Installer_Bureau_Win11.bat`**) : cela installe Python/dépendances si besoin, crée le raccourci **Traducteur Video** sur ton **Bureau Windows 11** et ouvre l'application.
+> **Installation guidée 100 % automatique** : si Python n'est pas encore installé sur le PC, le lanceur propose de le télécharger et l'installer automatiquement (via `winget` ou `uv`), crée `.venv`, télécharge toutes les dépendances (`requirements.txt`), place l'icône sur le Bureau puis ouvre l'application dans le navigateur. Les lancements suivants sont instantanés.
 
 ---
 
@@ -139,4 +138,4 @@ python setup_models.py
 
 ---
 
-Développé par **Hermann KEKE**
+Developed by **Hermann KEKE**

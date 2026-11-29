@@ -9,6 +9,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
+call "%~dp0Installer_Bureau_Win11.bat" --ensure
+
 echo Demarrage de Traducteur Video Multilingue...
 "%PY%" app.py --open
 if errorlevel 1 pause

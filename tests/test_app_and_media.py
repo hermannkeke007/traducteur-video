@@ -211,6 +211,7 @@ class TestPipelineAndWebAPI(unittest.TestCase):
         self.assertEqual(resp_html.status_code, 200)
         html_text = resp_html.body.decode("utf-8")
         self.assertIn("Traducteur Vidéo", html_text)
+        self.assertIn("Developed by", html_text)
         self.assertIn("Hermann KEKE", html_text)
 
         cfg = web_app.get_config()
