@@ -3,8 +3,9 @@ title: Traducteur Vidéo Multilingue
 emoji: 🎬
 colorFrom: blue
 colorTo: cyan
-sdk: docker
-app_port: 7860
+sdk: gradio
+app_file: space_app.py
+python_version: "3.10"
 ---
 
 # Traducteur Vidéo Multilingue · 100% Local
@@ -126,12 +127,12 @@ python setup_models.py
 
 ---
 
-## Déployer sur Hugging Face Spaces (Docker · CPU Basic gratuit)
+## Déployer sur Hugging Face Spaces (Gradio · ZeroGPU Free)
 
-1. Crée un Space sur https://huggingface.co/new-space en choisissant **Docker** (template *Blank*) et **CPU basic (16 GB RAM · Free)**.
-2. Pousse ce dépôt (qui contient déjà le `Dockerfile` et les métadonnées `sdk: docker` / `app_port: 7860` en tête de ce `README.md`) vers le dépôt Git de ton Space :
+1. Crée un Space sur https://huggingface.co/new-space en choisissant **Gradio** (*Blank*) et **ZeroGPU Free**.
+2. Pousse ce dépôt (qui contient déjà `space_app.py`, `packages.txt`, `requirements.txt` et les métadonnées `sdk: gradio` / `app_file: space_app.py` en tête de ce `README.md`) vers ton Space :
    ```bash
    git remote add hf https://huggingface.co/spaces/<TON_PSEUDO>/<NOM_DU_SPACE>
    git push hf main
    ```
-3. Sur Hugging Face Spaces, `PUBLIC_MODE=1` et le port `7860` sont activés automatiquement (le fonctionnement local sur ton PC reste inchangé).
+3. Sur ton PC Windows, `Lancer_Traducteur.bat` continue de lancer ton interface web locale (`app.py`) sans aucun changement.
