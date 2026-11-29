@@ -14,6 +14,7 @@ TRANSLATION_DIR = MODELS_DIR / "translation"
 UVR_DIR = MODELS_DIR / "uvr"
 JOBS_DIR = BASE_DIR / "jobs"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "sortie_fr"
+CUSTOM_GLOSSARY_PATH = BASE_DIR / "custom_glossary.json"
 
 for _d in (MODELS_DIR, PIPER_DIR, WHISPER_DIR, TRANSLATION_DIR, UVR_DIR, JOBS_DIR, DEFAULT_OUTPUT_DIR):
     _d.mkdir(parents=True, exist_ok=True)

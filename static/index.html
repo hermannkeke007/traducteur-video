@@ -134,6 +134,26 @@
             <select id="domain-glossary" name="domain_glossary"></select>
           </div>
 
+          <details id="custom-glossary-box" class="custom-glossary-box">
+            <summary>
+              <span>📖 Mon Dictionnaire personnalisé</span>
+              <span id="custom-glossary-badge" class="mini-badge">0 terme</span>
+            </summary>
+            <div class="custom-glossary-body">
+              <p class="mini-status">
+                Protège un mot/sigle dans Whisper, force sa traduction ou personnalise sa prononciation vocale.
+              </p>
+              <div class="glossary-add-grid">
+                <input id="gloss-term" type="text" placeholder="Mot / Sigle (ex: Kubernetes)" maxlength="80" />
+                <input id="gloss-translation" type="text" placeholder="Traduction forcée (opt.)" maxlength="120" />
+                <input id="gloss-pronunciation" type="text" placeholder="Prononciation TTS (opt.)" maxlength="120" />
+                <button id="gloss-add-btn" type="button" class="btn-secondary btn-compact">+ Ajouter</button>
+              </div>
+              <div id="custom-glossary-list" class="custom-glossary-list"></div>
+              <div id="custom-glossary-status" class="mini-status"></div>
+            </div>
+          </details>
+
           <div class="actions">
             <button id="submit-btn" type="submit" class="btn-primary" disabled>
               Lancer la traduction

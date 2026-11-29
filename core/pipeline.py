@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -40,6 +40,7 @@ class JobOptions:
     subtitle_mode: str = "target"  # "target" (ou "fr") ou "bilingual"
     video_quality: str = "high"  # "ultra" | "high" | "balanced"
     domain_glossary: str = "network_telecom"  # "network_telecom" | "general"
+    custom_glossary: list[dict[str, str]] = field(default_factory=list)
     output_dir: Path | None = None
     output_basename: str | None = None
 
@@ -170,6 +171,7 @@ def run_translation_pipeline(
         model_size=options.whisper_model,
         total_duration=info.duration,
         domain=options.domain_glossary,
+        custom_glossary=options.custom_glossary,
         on_progress=on_transcribe,
         cancel_check=cancel_check,
     )
@@ -192,6 +194,7 @@ def run_translation_pipeline(
         source_lang=effective_src,
         target_lang=tgt_lang,
         domain=options.domain_glossary,
+        custom_glossary=options.custom_glossary,
         on_progress=on_translate,
         cancel_check=cancel_check,
     )
@@ -237,6 +240,7 @@ def run_translation_pipeline(
             total_duration=info.duration,
             voice_id=voice_id,
             domain=options.domain_glossary,
+            custom_glossary=options.custom_glossary,
             on_progress=on_dub,
             cancel_check=cancel_check,
         )

@@ -121,6 +121,7 @@ def synthesize_dubbed_track(
     total_duration: float,
     voice_id: str = "fr_FR-siwis-medium",
     domain: str = "network_telecom",
+    custom_glossary: list[dict[str, str]] | None = None,
     on_progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> Path:
@@ -150,7 +151,12 @@ def synthesize_dubbed_track(
             raise InterruptedError("Tâche annulée par l'utilisateur.")
 
         raw_text = (seg.text_fr or seg.text_en).strip()
-        text = format_for_tts(raw_text, target_lang=voice_lang, domain=domain)
+        text = format_for_tts(
+            raw_text,
+            target_lang=voice_lang,
+            domain=domain,
+            custom_entries=custom_glossary,
+        )
         if not text:
             continue
 

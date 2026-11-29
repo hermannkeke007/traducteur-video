@@ -27,7 +27,7 @@ from core.config import (
     WHISPER_MODELS,
 )
 from core.dubber import generate_voice_preview
-from core.glossary import DOMAIN_GLOSSARIES
+from core.glossary import DOMAIN_GLOSSARIES, sanitize_custom_glossary
 from core.pipeline import JobOptions, run_translation_pipeline
 
 OUTPUT_MODES = [
@@ -67,6 +67,7 @@ def _execute_translation(
     background_volume: str | float,
     subtitle_mode: str,
     domain_glossary: str,
+    custom_glossary=None,
     progress=gr.Progress(),
 ):
     if not video_files:
@@ -75,6 +76,19 @@ def _execute_translation(
     paths = [video_files] if isinstance(video_files, str) else list(video_files)
     if not paths:
         raise gr.Error("Sélectionne ou dépose d'abord une ou plusieurs vidéos.")
+
+    raw_rows = custom_glossary.values.tolist() if hasattr(custom_glossary, "values") else (custom_glossary or [])
+    parsed_entries = []
+    for row in raw_rows:
+        if isinstance(row, (list, tuple)) and row:
+            parsed_entries.append({
+                "term": str(row[0]) if len(row) > 0 and row[0] is not None else "",
+                "translation": str(row[1]) if len(row) > 1 and row[1] is not None else "",
+                "pronunciation": str(row[2]) if len(row) > 2 and row[2] is not None else "",
+            })
+        elif isinstance(row, dict):
+            parsed_entries.append(row)
+    custom_entries = sanitize_custom_glossary(parsed_entries)
 
     bg_raw = str(background_volume or "0.0")
     if bg_raw.startswith("separate:"):
@@ -126,6 +140,7 @@ def _execute_translation(
             subtitle_mode=subtitle_mode,
             video_quality=video_quality,
             domain_glossary=domain_glossary,
+            custom_glossary=custom_entries,
             output_dir=out_dir,
             output_basename=safe_stem,
         )
@@ -245,6 +260,17 @@ def build_demo() -> gr.Blocks:
                     value="network_telecom",
                 )
 
+                with gr.Accordion("📖 Mon Dictionnaire personnalisé (optionnel)", open=False):
+                    custom_gloss_df = gr.Dataframe(
+                        headers=["Mot / Sigle", "Traduction forcée (opt.)", "Prononciation vocale (opt.)"],
+                        datatype=["str", "str", "str"],
+                        value=[],
+                        row_count=(1, "dynamic"),
+                        col_count=(3, "fixed"),
+                        interactive=True,
+                        label="Ajoute tes acronymes ou noms propres (une règle par ligne)",
+                    )
+
                 run_btn = gr.Button("Lancer la traduction", variant="primary")
 
             with gr.Column(scale=7):
@@ -273,6 +299,7 @@ def build_demo() -> gr.Blocks:
                 bg_dd,
                 sub_mode_dd,
                 glossary_dd,
+                custom_gloss_df,
             ],
             outputs=[video_out, files_out, subs_table, status_box],
         )

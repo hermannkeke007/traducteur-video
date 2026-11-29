@@ -30,7 +30,15 @@ from core.separator import (  # noqa: E402
     separate_vocals_and_instrumental,
 )
 from core.dubber import get_piper_voice  # noqa: E402
-from core.glossary import format_for_tts, get_whisper_initial_prompt, normalize_technical_terms  # noqa: E402
+from core.glossary import (  # noqa: E402
+    format_for_tts,
+    get_whisper_initial_prompt,
+    load_custom_glossary,
+    normalize_technical_terms,
+    parse_custom_glossary_json,
+    sanitize_custom_glossary,
+    save_custom_glossary,
+)
 from core.media import (  # noqa: E402
     extract_audio_wav,
     get_ffmpeg_exe,
@@ -174,15 +182,15 @@ class TestPipelineAndWebAPI(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
-            def fake_transcribe(audio_wav, source_lang="en", model_size="base", total_duration=0.0, domain="network_telecom", on_progress=None, cancel_check=None):
+            def fake_transcribe(audio_wav, source_lang="en", model_size="base", total_duration=0.0, domain="network_telecom", custom_glossary=None, on_progress=None, cancel_check=None):
                 return [TranscriptSegment(1, 0.1, 1.8, "Welcome to this demo.")], "en"
 
-            def fake_translate(segments, source_lang="en", target_lang="fr", batch_size=16, domain="network_telecom", on_progress=None, cancel_check=None):
+            def fake_translate(segments, source_lang="en", target_lang="fr", batch_size=16, domain="network_telecom", custom_glossary=None, on_progress=None, cancel_check=None):
                 for s in segments:
                     s.text_fr = "Bienvenido a esta demostración." if target_lang == "es" else "Bienvenue dans cette démonstration."
                 return segments
 
-            def fake_dub(segments, output_wav, work_dir, total_duration, voice_id="fr_FR-siwis-medium", domain="network_telecom", on_progress=None, cancel_check=None):
+            def fake_dub(segments, output_wav, work_dir, total_duration, voice_id="fr_FR-siwis-medium", domain="network_telecom", custom_glossary=None, on_progress=None, cancel_check=None):
                 sr = 22050
                 t = np.linspace(0, 1.5, int(sr * 1.5), dtype="float32")
                 sf.write(str(output_wav), 0.3 * np.sin(2 * np.pi * 350 * t), sr, subtype="PCM_16")
@@ -615,6 +623,119 @@ class TestAudioSeparation(unittest.TestCase):
                 job_info = web_app.get_job(res["job_ids"][0])
                 self.assertTrue(job_info["options"]["separate_vocals"])
                 self.assertEqual(job_info["options"]["background_volume"], 0.75)
+
+
+class TestCustomGlossary(unittest.TestCase):
+    def test_custom_glossary_rules_whisper_translation_tts_and_persistence(self) -> None:
+        custom = [
+            {"term": "kubernetes", "translation": "kubernetes", "pronunciation": "kou beur né tisse"},
+            {"term": "NGINX", "translation": "", "pronunciation": "ène jinks"},
+            {"term": "Spanning Tree", "translation": "Arbre recouvrant", "pronunciation": ""},
+            {"term": "  Kubernetes ", "translation": "Kubernetes", "pronunciation": "koubeurnétisse"},
+        ]
+        cleaned = sanitize_custom_glossary(custom)
+        self.assertEqual(len(cleaned), 3)
+        self.assertEqual(cleaned[0]["pronunciation"], "koubeurnétisse")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gpath = Path(tmp) / "custom_glossary.json"
+            saved = save_custom_glossary(custom, path=gpath)
+            loaded = load_custom_glossary(path=gpath)
+            self.assertEqual(saved, loaded)
+            self.assertEqual(len(loaded), 3)
+
+        # Prompt Whisper inclut les termes perso même en mode général
+        prompt_gen = get_whisper_initial_prompt("en", domain="general", custom_entries=cleaned)
+        self.assertIsNotNone(prompt_gen)
+        self.assertIn("Kubernetes", prompt_gen)
+        self.assertIn("NGINX", prompt_gen)
+
+        # Normalisation source : garde le terme source (apply_translation=False)
+        src_norm = normalize_technical_terms(
+            "Configure spanning tree and nginx on kubernetes.",
+            domain="general",
+            custom_entries=cleaned,
+            apply_translation=False,
+        )
+        self.assertEqual(src_norm, "Configure Spanning Tree and NGINX on Kubernetes.")
+
+        # Normalisation cible : applique la traduction forcée (apply_translation=True)
+        tgt_norm = normalize_technical_terms(
+            "Configurer spanning tree et nginx sur kubernetes.",
+            domain="general",
+            custom_entries=cleaned,
+            apply_translation=True,
+        )
+        self.assertEqual(tgt_norm, "Configurer Arbre recouvrant et NGINX sur Kubernetes.")
+
+        # TTS : la prononciation perso prend priorité sur l'épellation automatique [A-Z]{2,5}
+        tts_text = format_for_tts(
+            "Déployer NGINX et Kubernetes avec BGP.",
+            target_lang="fr",
+            domain="network_telecom",
+            custom_entries=cleaned,
+        )
+        self.assertEqual(tts_text, "Déployer ène jinks et koubeurnétisse avec B G P.")
+
+    def test_custom_glossary_api_endpoints_and_public_mode(self) -> None:
+        import json as _json
+        import io
+        from fastapi import HTTPException
+        from starlette.datastructures import UploadFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gpath = Path(tmp) / "custom_glossary.json"
+            with patch("core.glossary.CUSTOM_GLOSSARY_PATH", gpath), patch("app.PUBLIC_MODE", False):
+                payload = web_app.CustomGlossaryPayload(
+                    entries=[
+                        web_app.CustomGlossaryItem(
+                            term="FortiGate",
+                            translation="FortiGate",
+                            pronunciation="for ti guète",
+                        )
+                    ]
+                )
+                saved = web_app.update_custom_glossary(payload)
+                self.assertTrue(saved["persistent"])
+                self.assertEqual(len(saved["entries"]), 1)
+                fetched = web_app.get_custom_glossary()
+                self.assertEqual(fetched["entries"][0]["term"], "FortiGate")
+
+            with patch("app.PUBLIC_MODE", True):
+                self.assertEqual(web_app.get_custom_glossary()["entries"], [])
+                with self.assertRaises(HTTPException) as ctx:
+                    web_app.update_custom_glossary(web_app.CustomGlossaryPayload(entries=[]))
+                self.assertEqual(ctx.exception.status_code, 403)
+
+            with self.assertRaises(ValueError):
+                parse_custom_glossary_json("{not valid json")
+
+            with patch("app._enqueue_job"), patch("app.JOBS_DIR", Path(tmp) / "jobs"):
+                (Path(tmp) / "jobs").mkdir(parents=True, exist_ok=True)
+                coro = web_app.create_batch(
+                    videos=[UploadFile(file=io.BytesIO(b"fake"), filename="cours.mp4")],
+                    output_mode="dub_and_burn_subs",
+                    source_lang="en",
+                    target_lang="fr",
+                    whisper_model="base",
+                    voice_id="fr_FR-siwis-medium",
+                    background_volume=0.0,
+                    separate_vocals=False,
+                    subtitle_mode="target",
+                    video_quality="high",
+                    domain_glossary="network_telecom",
+                    custom_glossary=_json.dumps([
+                        {"term": "Arista", "translation": "", "pronunciation": "a ris ta"}
+                    ]),
+                    output_dir=str(Path(tmp) / "out"),
+                )
+                try:
+                    coro.send(None)
+                except StopIteration as stop:
+                    res = stop.value
+                job_info = web_app.get_job(res["job_ids"][0])
+                self.assertEqual(job_info["options"]["custom_glossary"][0]["term"], "Arista")
+                self.assertEqual(job_info["options"]["custom_glossary"][0]["pronunciation"], "a ris ta")
 
 
 if __name__ == "__main__":
