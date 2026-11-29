@@ -52,8 +52,8 @@ cd traducteur-video
 ```
 **Lancement :**
 - Double-clique sur **`Lancer_Traducteur.bat`** pour lancer directement.
-- Ou double-clique sur **`Installer_Bureau_Win11.bat`** pour installer les dépendances et créer le raccourci **Traducteur Video** directement sur ton **Bureau Windows 11**.
-> **Installation automatique** : au premier lancement, `Lancer_Traducteur.bat` crée `.venv` et télécharge automatiquement toutes les dépendances (`uv sync` ou `pip install -r requirements.txt`), puis ouvre l'application dans le navigateur. Les lancements suivants sont instantanés.
+- Ou double-clique sur **`Installer_Bureau_Win11.bat`** pour installer Python/dépendances si besoin et créer le raccourci **Traducteur Video** directement sur ton **Bureau Windows 11**.
+> **Installation guidée 100 % automatique** : si Python n'est pas encore installé sur le PC, le lanceur propose de le télécharger et l'installer automatiquement (via `winget` ou `uv`), puis crée `.venv` et télécharge toutes les dépendances (`requirements.txt`), avant d'ouvrir l'application dans le navigateur. Les lancements suivants sont instantanés.
 
 ---
 
