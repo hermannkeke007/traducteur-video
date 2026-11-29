@@ -40,6 +40,7 @@ from core.config import (
     WHISPER_MODELS,
 )
 from core.dubber import generate_voice_preview, synthesize_dubbed_track
+from core.glossary import DOMAIN_GLOSSARIES
 from core.media import extract_audio_wav, get_video_info, mix_dubbed_with_background, render_final_video
 from core.pipeline import JobOptions, JobResult, run_translation_pipeline
 from core.subtitles import TranscriptSegment, write_srt, write_vtt
@@ -126,6 +127,7 @@ class JobState:
                 "background_volume": self.options.background_volume,
                 "subtitle_mode": self.options.subtitle_mode,
                 "video_quality": self.options.video_quality,
+                "domain_glossary": self.options.domain_glossary,
             },
             "files": files,
             "segments": segments,
@@ -202,6 +204,9 @@ def get_config() -> dict:
         ],
         "quality_presets": [
             {"id": q.id, "label": q.label} for q in QUALITY_PRESETS.values()
+        ],
+        "domain_glossaries": [
+            {"id": k, "label": v} for k, v in DOMAIN_GLOSSARIES.items()
         ],
         "voices": [
             {
@@ -462,6 +467,7 @@ async def create_job(
     background_volume: float = Form(0.0),
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
+    domain_glossary: str = Form("network_telecom"),
     output_dir: str = Form(""),
 ) -> dict:
     base_whisper = whisper_model[:-3] if whisper_model.endswith(".en") else whisper_model
@@ -475,6 +481,8 @@ async def create_job(
         raise HTTPException(status_code=400, detail="Voix de doublage invalide.")
     if video_quality not in QUALITY_PRESETS:
         raise HTTPException(status_code=400, detail="Profil de qualité invalide.")
+    if domain_glossary not in DOMAIN_GLOSSARIES:
+        raise HTTPException(status_code=400, detail="Glossaire invalide.")
     if output_mode not in ("dub_and_burn_subs", "dub_only", "burn_subs_only", "srt_only"):
         raise HTTPException(status_code=400, detail="Mode de sortie invalide.")
     if not math.isfinite(background_volume):
@@ -508,6 +516,7 @@ async def create_job(
         background_volume=max(0.0, min(0.5, float(background_volume))),
         subtitle_mode=subtitle_mode if subtitle_mode in ("target", "fr", "bilingual") else "target",
         video_quality=video_quality,
+        domain_glossary=domain_glossary,
         output_dir=target_output_dir,
         output_basename=Path(safe_name).stem,
     )
@@ -628,6 +637,7 @@ def rerender_job(job_id: str, payload: RerenderRequest) -> dict:
                     work_dir=job.job_dir,
                     total_duration=info.duration,
                     voice_id=job.options.voice_id,
+                    domain=job.options.domain_glossary,
                     on_progress=lambda r, m: _update_job_progress(job, "Doublage", 65.0 + r * 20.0, m),
                     cancel_check=lambda: job.cancelled,
                 )

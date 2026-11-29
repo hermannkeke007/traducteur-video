@@ -25,6 +25,7 @@ const outputNamePreview = document.getElementById("output-name-preview");
 const dubExtraRow = document.getElementById("dub-extra-row");
 const bgVolumeSel = document.getElementById("bg-volume");
 const subtitleModeSel = document.getElementById("subtitle-mode");
+const domainGlossarySel = document.getElementById("domain-glossary");
 
 const emptyState = document.getElementById("empty-state");
 const progressPanel = document.getElementById("progress-panel");
@@ -83,6 +84,9 @@ async function loadConfig() {
     .join("");
   whisperModelSel.innerHTML = data.whisper_models
     .map((m) => `<option value="${m.id}" ${m.id === "base" ? "selected" : ""}>${m.label}</option>`)
+    .join("");
+  domainGlossarySel.innerHTML = (data.domain_glossaries || [])
+    .map((g) => `<option value="${g.id}" ${g.id === "network_telecom" ? "selected" : ""}>${g.label}</option>`)
     .join("");
 
   const savedDir = localStorage.getItem("preferredOutputDir");
@@ -392,6 +396,7 @@ form.addEventListener("submit", async (e) => {
   formData.append("voice_id", voiceIdSel.value);
   formData.append("background_volume", bgVolumeSel.value);
   formData.append("subtitle_mode", subtitleModeSel.value);
+  formData.append("domain_glossary", domainGlossarySel.value);
   formData.append("output_dir", outputDirInput.value.trim());
 
   try {

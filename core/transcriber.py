@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from .config import CPU_THREADS, WHISPER_DIR
+from .glossary import get_whisper_initial_prompt, normalize_technical_terms
 from .subtitles import TranscriptSegment
 
 if TYPE_CHECKING:
@@ -78,6 +79,7 @@ def transcribe_audio(
     source_lang: str = "en",
     model_size: str = "base",
     total_duration: float = 0.0,
+    domain: str = "network_telecom",
     on_progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[TranscriptSegment], str]:
@@ -88,12 +90,17 @@ def transcribe_audio(
 
     model = get_whisper_model(actual_model)
     whisper_lang = None if source_lang == "auto" else source_lang
+    prompt_hint = get_whisper_initial_prompt(
+        "en" if source_lang == "auto" else source_lang,
+        domain=domain,
+    )
 
     segments_iter, info = model.transcribe(
         str(audio_wav),
         language=whisper_lang,
         task="transcribe",
         beam_size=5,
+        initial_prompt=prompt_hint,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 150},
     )
@@ -108,7 +115,7 @@ def transcribe_audio(
         if cancel_check and cancel_check():
             raise InterruptedError("Tâche annulée par l'utilisateur.")
 
-        text = " ".join(seg.text.strip().split())
+        text = normalize_technical_terms(" ".join(seg.text.strip().split()), domain=domain)
         if not text:
             continue
 

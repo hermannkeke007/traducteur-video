@@ -19,6 +19,8 @@ if str(ROOT) not in sys.path:
 
 import app as web_app  # noqa: E402
 from core.pipeline import JobOptions, run_translation_pipeline  # noqa: E402
+from core.dubber import get_piper_voice  # noqa: E402
+from core.glossary import format_for_tts, get_whisper_initial_prompt, normalize_technical_terms  # noqa: E402
 from core.media import (  # noqa: E402
     extract_audio_wav,
     get_ffmpeg_exe,
@@ -162,15 +164,15 @@ class TestPipelineAndWebAPI(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
-            def fake_transcribe(audio_wav, source_lang="en", model_size="base", total_duration=0.0, on_progress=None, cancel_check=None):
+            def fake_transcribe(audio_wav, source_lang="en", model_size="base", total_duration=0.0, domain="network_telecom", on_progress=None, cancel_check=None):
                 return [TranscriptSegment(1, 0.1, 1.8, "Welcome to this demo.")], "en"
 
-            def fake_translate(segments, source_lang="en", target_lang="fr", batch_size=16, on_progress=None, cancel_check=None):
+            def fake_translate(segments, source_lang="en", target_lang="fr", batch_size=16, domain="network_telecom", on_progress=None, cancel_check=None):
                 for s in segments:
                     s.text_fr = "Bienvenido a esta demostración." if target_lang == "es" else "Bienvenue dans cette démonstration."
                 return segments
 
-            def fake_dub(segments, output_wav, work_dir, total_duration, voice_id="fr_FR-siwis-medium", on_progress=None, cancel_check=None):
+            def fake_dub(segments, output_wav, work_dir, total_duration, voice_id="fr_FR-siwis-medium", domain="network_telecom", on_progress=None, cancel_check=None):
                 sr = 22050
                 t = np.linspace(0, 1.5, int(sr * 1.5), dtype="float32")
                 sf.write(str(output_wav), 0.3 * np.sin(2 * np.pi * 350 * t), sr, subtype="PCM_16")
@@ -219,6 +221,7 @@ class TestPipelineAndWebAPI(unittest.TestCase):
         self.assertFalse(cfg["public_mode"])
         self.assertIn("default_output_dir", cfg)
         self.assertIn("quality_presets", cfg)
+        self.assertIn("domain_glossaries", cfg)
         self.assertEqual(len(cfg["quality_presets"]), 3)
         self.assertGreaterEqual(len(cfg["source_languages"]), 12)
         self.assertGreaterEqual(len(cfg["target_languages"]), 9)
@@ -392,6 +395,31 @@ class TestSecurityHardening(unittest.TestCase):
             finally:
                 with web_app._JOBS_LOCK:
                     web_app._JOBS.pop("sec999", None)
+
+
+class TestNetworkTelecomGlossary(unittest.TestCase):
+    def test_normalization_and_tts_pronunciation(self) -> None:
+        self.assertIn("OSPF", get_whisper_initial_prompt("en", "network_telecom") or "")
+        self.assertIsNone(get_whisper_initial_prompt("en", "general"))
+
+        norm = normalize_technical_terms("Configure ospf, eigrp, bgp and ipv4 on vlan 10")
+        self.assertEqual(norm, "Configure OSPF, EIGRP, BGP and IPv4 on VLAN 10")
+
+        tts_fr = format_for_tts("Configurer OSPF, EIGRP, BGP, VLAN 10, IPv4 et 100 Mbps.", target_lang="fr")
+        self.assertEqual(
+            tts_fr,
+            "Configurer O S P F, euh I G R P, B G P, vé lane 10, I P vé 4 et 100 mégabits par seconde.",
+        )
+
+        # Vérifie avec la vraie voix Piper que OSPF n'est plus lu en un mot ("ɔspf")
+        voice = get_piper_voice("fr_FR-siwis-medium")
+        phonemes_raw = voice.phonemize("OSPF")[0]
+        phonemes_tts = voice.phonemize(format_for_tts("OSPF", target_lang="fr"))[0]
+        self.assertNotEqual(phonemes_raw, phonemes_tts)
+        self.assertIn(" ", "".join(phonemes_tts))
+
+        # En mode général, le texte reste intact
+        self.assertEqual(format_for_tts("OSPF", target_lang="fr", domain="general"), "OSPF")
 
 
 if __name__ == "__main__":

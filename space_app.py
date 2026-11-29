@@ -27,6 +27,7 @@ from core.config import (
     WHISPER_MODELS,
 )
 from core.dubber import generate_voice_preview
+from core.glossary import DOMAIN_GLOSSARIES
 from core.pipeline import JobOptions, run_translation_pipeline
 
 OUTPUT_MODES = [
@@ -65,6 +66,7 @@ def _execute_translation(
     voice_id: str,
     background_volume: float,
     subtitle_mode: str,
+    domain_glossary: str,
     progress=gr.Progress(),
 ):
     if not video_path:
@@ -102,6 +104,7 @@ def _execute_translation(
         background_volume=float(background_volume),
         subtitle_mode=subtitle_mode,
         video_quality=video_quality,
+        domain_glossary=domain_glossary,
         output_dir=out_dir,
         output_basename=safe_stem,
     )
@@ -217,6 +220,12 @@ def build_demo() -> gr.Blocks:
                         value="target",
                     )
 
+                glossary_dd = gr.Dropdown(
+                    label="Vocabulaire / Prononciation technique",
+                    choices=[(v, k) for k, v in DOMAIN_GLOSSARIES.items()],
+                    value="network_telecom",
+                )
+
                 run_btn = gr.Button("Lancer la traduction", variant="primary")
 
             with gr.Column(scale=7):
@@ -244,6 +253,7 @@ def build_demo() -> gr.Blocks:
                 voice_dd,
                 bg_dd,
                 sub_mode_dd,
+                glossary_dd,
             ],
             outputs=[video_out, files_out, subs_table, status_box],
         )

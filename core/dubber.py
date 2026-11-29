@@ -10,6 +10,7 @@ import numpy as np
 import soundfile as sf
 
 from .config import PIPER_DIR, PIPER_VOICES, TARGET_LANGUAGES
+from .glossary import format_for_tts
 from .media import time_stretch_wav
 from .subtitles import TranscriptSegment
 
@@ -119,13 +120,15 @@ def synthesize_dubbed_track(
     work_dir: Path,
     total_duration: float,
     voice_id: str = "fr_FR-siwis-medium",
+    domain: str = "network_telecom",
     on_progress: Callable[[float, str], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> Path:
-    """Génère la piste audio française synchronisée sur les timestamps vidéo."""
+    """Génère la piste audio de doublage synchronisée sur les timestamps vidéo."""
     if on_progress:
         on_progress(0.0, f"Chargement de la voix de doublage ({voice_id})...")
 
+    voice_lang = PIPER_VOICES[voice_id].lang if voice_id in PIPER_VOICES else "fr"
     voice = get_piper_voice(voice_id)
     sr = voice.config.sample_rate
 
@@ -146,7 +149,8 @@ def synthesize_dubbed_track(
         if cancel_check and cancel_check():
             raise InterruptedError("Tâche annulée par l'utilisateur.")
 
-        text = (seg.text_fr or seg.text_en).strip()
+        raw_text = (seg.text_fr or seg.text_en).strip()
+        text = format_for_tts(raw_text, target_lang=voice_lang, domain=domain)
         if not text:
             continue
 
