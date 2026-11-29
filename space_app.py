@@ -8,6 +8,7 @@ except ImportError:
     spaces = None
 
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -16,7 +17,9 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 import gradio as gr
 
 from core.config import (
+    ALLOWED_MEDIA_EXTENSIONS,
     JOBS_DIR,
+    MAX_UPLOAD_MB,
     PIPER_VOICES,
     QUALITY_PRESETS,
     SOURCE_LANGUAGES,
@@ -71,13 +74,20 @@ def _execute_translation(
     if not src_path.exists():
         raise gr.Error("Le fichier vidéo téléversé est introuvable.")
 
+    ext = src_path.suffix.lower()
+    if ext not in ALLOWED_MEDIA_EXTENSIONS:
+        raise gr.Error("Format de fichier non autorisé.")
+    if src_path.stat().st_size > MAX_UPLOAD_MB * 1024 * 1024:
+        raise gr.Error(f"Fichier trop volumineux (limite : {MAX_UPLOAD_MB} Mo).")
+
+    safe_stem = re.sub(r"[^A-Za-z0-9._ -]", "_", src_path.stem).strip(" .-")[:80] or "video"
     job_id = uuid.uuid4().hex[:10]
     job_dir = JOBS_DIR / job_id
     out_dir = job_dir / "output"
     job_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    local_input = job_dir / src_path.name
+    local_input = job_dir / f"{safe_stem}{ext}"
     shutil.copy2(src_path, local_input)
 
     def on_stage(stage: str, pct: float, msg: str) -> None:
@@ -93,7 +103,7 @@ def _execute_translation(
         subtitle_mode=subtitle_mode,
         video_quality=video_quality,
         output_dir=out_dir,
-        output_basename=src_path.stem,
+        output_basename=safe_stem,
     )
 
     res = run_translation_pipeline(

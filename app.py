@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import math
 import os
+import re
 import shutil
 import socket
 import string
@@ -18,16 +20,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from core.config import (
+    ALLOWED_MEDIA_EXTENSIONS,
     BASE_DIR,
     DEFAULT_OUTPUT_DIR,
     DEFAULT_PORT,
     JOBS_DIR,
+    MAX_UPLOAD_MB,
     PIPER_VOICES,
     PUBLIC_MODE,
     QUALITY_PRESETS,
@@ -44,6 +48,15 @@ STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(title="Traducteur Vidéo EN → FR", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+    return response
 
 
 @dataclass
@@ -93,9 +106,15 @@ class JobState:
             "message": self.message,
             "logs": self.logs,
             "error": self.error,
-            "output_dir": str(self.result.output_dir) if self.result else str(self.options.output_dir or DEFAULT_OUTPUT_DIR),
-            "output_video_path": str(self.result.output_video) if (self.result and self.result.output_video) else None,
-            "output_srt_path": str(self.result.srt_target) if self.result else None,
+            "output_dir": None if PUBLIC_MODE else (
+                str(self.result.output_dir) if self.result else str(self.options.output_dir or DEFAULT_OUTPUT_DIR)
+            ),
+            "output_video_path": None if PUBLIC_MODE else (
+                str(self.result.output_video) if (self.result and self.result.output_video) else None
+            ),
+            "output_srt_path": None if PUBLIC_MODE else (
+                str(self.result.srt_target) if self.result else None
+            ),
             "source_lang": self.result.source_lang if self.result else self.options.source_lang,
             "target_lang": self.result.target_lang if self.result else self.options.target_lang,
             "options": {
@@ -370,6 +389,45 @@ def open_folder(payload: FolderRequest) -> dict:
     return {"ok": True, "path": str(target)}
 
 
+def _sanitize_upload_filename(raw_name: str | None) -> str:
+    """Nettoie un nom de fichier uploadé et vérifie son extension média."""
+    base = (raw_name or "video.mp4").replace("\\", "/").split("/")[-1]
+    p = Path(base)
+    ext = p.suffix.lower()
+    if ext not in ALLOWED_MEDIA_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Extension non autorisée ({ext or 'aucune'}). Formats acceptés : MP4, MKV, MOV, AVI, WebM.",
+        )
+    stem = re.sub(r"[^A-Za-z0-9._ -]", "_", p.stem).strip(" .-")
+    if not stem:
+        stem = "video"
+    stem = stem[:80]
+    return f"{stem}{ext}"
+
+
+def _save_upload_limited(upload: UploadFile, dest: Path, max_bytes: int) -> None:
+    """Copie un fichier uploadé par blocs en appliquant une taille maximale stricte."""
+    written = 0
+    chunk_size = 1024 * 1024
+    try:
+        with dest.open("wb") as out:
+            while True:
+                chunk = upload.file.read(chunk_size)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Fichier trop volumineux (limite : {MAX_UPLOAD_MB} Mo).",
+                    )
+                out.write(chunk)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
 def _cleanup_old_jobs(max_age_seconds: int = 7200) -> None:
     """Supprime les dossiers temporaires trop anciens en mode serveur public."""
     if not PUBLIC_MODE:
@@ -410,7 +468,10 @@ async def create_job(
         raise HTTPException(status_code=400, detail="Profil de qualité invalide.")
     if output_mode not in ("dub_and_burn_subs", "dub_only", "burn_subs_only", "srt_only"):
         raise HTTPException(status_code=400, detail="Mode de sortie invalide.")
+    if not math.isfinite(background_volume):
+        raise HTTPException(status_code=400, detail="Volume de fond sonore invalide.")
 
+    safe_name = _sanitize_upload_filename(video.filename)
     _cleanup_old_jobs()
     job_id = uuid.uuid4().hex[:10]
     job_dir = JOBS_DIR / job_id
@@ -426,10 +487,8 @@ async def create_job(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Dossier de sortie invalide : {exc}") from exc
 
-    safe_name = Path(video.filename or "video.mp4").name
     input_path = job_dir / f"input_{safe_name}"
-    with input_path.open("wb") as out:
-        shutil.copyfileobj(video.file, out)
+    _save_upload_limited(video, input_path, max_bytes=MAX_UPLOAD_MB * 1024 * 1024)
 
     options = JobOptions(
         output_mode=output_mode,
@@ -460,6 +519,8 @@ async def create_job(
 
 @app.get("/api/jobs")
 def list_jobs() -> list[dict]:
+    if PUBLIC_MODE:
+        raise HTTPException(status_code=403, detail="Liste des tâches désactivée en mode public.")
     with _JOBS_LOCK:
         jobs = list(_JOBS.values())
     return [
@@ -514,17 +575,22 @@ def rerender_job(job_id: str, payload: RerenderRequest) -> dict:
         raise HTTPException(status_code=404, detail="Tâche terminée introuvable.")
     if job.status == "running":
         raise HTTPException(status_code=409, detail="Une opération est déjà en cours sur cette tâche.")
+    if len(payload.segments) > 5000:
+        raise HTTPException(status_code=400, detail="Trop de segments fournis.")
 
-    updated = [
-        TranscriptSegment(
-            index=s.index,
-            start=s.start,
-            end=s.end,
-            text_en=s.text_en,
-            text_fr=s.text_fr,
+    updated: list[TranscriptSegment] = []
+    for s in payload.segments:
+        if not (math.isfinite(s.start) and math.isfinite(s.end)) or s.start < 0.0 or s.end < s.start or s.end > 86400.0:
+            raise HTTPException(status_code=400, detail="Horodatage de segment invalide.")
+        updated.append(
+            TranscriptSegment(
+                index=s.index,
+                start=s.start,
+                end=s.end,
+                text_en=s.text_en[:1000],
+                text_fr=s.text_fr[:1000],
+            )
         )
-        for s in payload.segments
-    ]
     job.result.segments = updated
     job.status = "running"
     job.cancelled = False

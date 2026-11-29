@@ -262,5 +262,94 @@ class TestPipelineAndWebAPI(unittest.TestCase):
             self.assertTrue((ROOT / "static" / asset).exists(), f"Missing {asset}")
 
 
+class TestSecurityHardening(unittest.TestCase):
+    def test_sanitize_upload_filename_blocks_traversal_and_bad_extensions(self) -> None:
+        self.assertEqual(web_app._sanitize_upload_filename("../../etc/passwd.mp4"), "passwd.mp4")
+        self.assertEqual(web_app._sanitize_upload_filename(r"C:\evil\..\clip;rm.mp4"), "clip_rm.mp4")
+        self.assertEqual(web_app._sanitize_upload_filename("..--hidden.mkv"), "hidden.mkv")
+
+        for bad in ("payload.exe", "index.html", "script.py", "noext"):
+            with self.assertRaises(HTTPException) as ctx:
+                web_app._sanitize_upload_filename(bad)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_upload_size_limit_rejects_oversized_and_cleans_up(self) -> None:
+        import io
+        from starlette.datastructures import UploadFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "big.mp4"
+            upload = UploadFile(file=io.BytesIO(b"A" * 2048), filename="big.mp4")
+            with self.assertRaises(HTTPException) as ctx:
+                web_app._save_upload_limited(upload, dest, max_bytes=1024)
+            self.assertEqual(ctx.exception.status_code, 413)
+            self.assertFalse(dest.exists())
+
+    def test_public_mode_blocks_fs_endpoints_and_hides_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            job = web_app.JobState(
+                job_id="abc123",
+                filename="demo.mp4",
+                input_path=Path(tmp) / "demo.mp4",
+                job_dir=Path(tmp),
+                options=JobOptions(output_dir=Path(tmp)),
+            )
+            with patch("app.PUBLIC_MODE", True):
+                data = job.to_dict()
+                self.assertIsNone(data["output_dir"])
+                self.assertIsNone(data["output_video_path"])
+                self.assertIsNone(data["output_srt_path"])
+
+                for fn in (
+                    lambda: web_app.list_jobs(),
+                    lambda: web_app.list_folders(tmp),
+                    lambda: web_app.create_folder(web_app.CreateFolderRequest(parent=tmp, name="test")),
+                    lambda: web_app.browse_folder(web_app.FolderRequest(path=tmp)),
+                    lambda: web_app.open_folder(web_app.FolderRequest(path=tmp)),
+                ):
+                    with self.assertRaises(HTTPException) as ctx:
+                        fn()
+                    self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_rerender_rejects_invalid_segment_timestamps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            job_dir = Path(tmp)
+            dummy_res = web_app.JobResult(
+                job_dir=job_dir,
+                output_dir=job_dir,
+                output_video=None,
+                source_lang="en",
+                target_lang="fr",
+                srt_target=job_dir / "t.srt",
+                srt_source=job_dir / "s.srt",
+                srt_bilingual=job_dir / "b.srt",
+                vtt_target=job_dir / "t.vtt",
+                segments=[],
+            )
+            job = web_app.JobState(
+                job_id="sec999",
+                filename="demo.mp4",
+                input_path=job_dir / "demo.mp4",
+                job_dir=job_dir,
+                options=JobOptions(),
+                status="completed",
+                result=dummy_res,
+            )
+            with web_app._JOBS_LOCK:
+                web_app._JOBS["sec999"] = job
+            try:
+                bad_req = web_app.RerenderRequest(
+                    segments=[
+                        web_app.SegmentUpdateItem(index=1, start=5.0, end=2.0, text_en="a", text_fr="b")
+                    ]
+                )
+                with self.assertRaises(HTTPException) as ctx:
+                    web_app.rerender_job("sec999", bad_req)
+                self.assertEqual(ctx.exception.status_code, 400)
+            finally:
+                with web_app._JOBS_LOCK:
+                    web_app._JOBS.pop("sec999", None)
+
+
 if __name__ == "__main__":
     unittest.main()
