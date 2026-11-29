@@ -22,6 +22,7 @@ from .media import (
     mix_dubbed_with_background,
     render_final_video,
 )
+from .separator import separate_vocals_and_instrumental
 from .subtitles import TranscriptSegment, write_srt, write_vtt
 from .transcriber import transcribe_audio
 from .translator import translate_segments
@@ -35,6 +36,7 @@ class JobOptions:
     whisper_model: str = "base"
     voice_id: str = "fr_FR-siwis-medium"
     background_volume: float = 0.0
+    separate_vocals: bool = False
     subtitle_mode: str = "target"  # "target" (ou "fr") ou "bilingual"
     video_quality: str = "high"  # "ultra" | "high" | "balanced"
     domain_glossary: str = "network_telecom"  # "network_telecom" | "general"
@@ -67,6 +69,48 @@ class JobResult:
     @property
     def vtt_fr(self) -> Path:
         return self.vtt_target
+
+
+def resolve_background_volume(background_volume: float, separate_vocals: bool) -> float:
+    """Retourne le volume effectif du fond sonore (75% par défaut si voix source supprimée)."""
+    vol = max(0.0, min(1.0, float(background_volume)))
+    if separate_vocals and vol <= 0.0:
+        return 0.75
+    return vol
+
+
+def prepare_background_audio(
+    input_video: Path,
+    job_dir: Path,
+    audio_sample_rate: int,
+    separate_vocals: bool,
+    background_volume: float,
+    on_progress: Callable[[float, str], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[Path | None, float]:
+    """Extrait (et sépare optionnellement) la piste de fond sonore pour le mixage."""
+    effective_vol = resolve_background_volume(background_volume, separate_vocals)
+    if separate_vocals:
+        audio_inst = job_dir / "audio_instrumental.wav"
+        if not audio_inst.exists():
+            audio_stereo = job_dir / "audio_44k_stereo.wav"
+            if not audio_stereo.exists():
+                extract_audio_wav(input_video, audio_stereo, sample_rate=44100, channels=2)
+            separate_vocals_and_instrumental(
+                audio_stereo,
+                instrumental_wav=audio_inst,
+                on_progress=on_progress,
+                cancel_check=cancel_check,
+            )
+        return audio_inst, effective_vol
+
+    if effective_vol > 0.0:
+        audio_bg = job_dir / f"audio_bg_{audio_sample_rate}.wav"
+        if not audio_bg.exists():
+            extract_audio_wav(input_video, audio_bg, sample_rate=audio_sample_rate)
+        return audio_bg, effective_vol
+
+    return None, 0.0
 
 
 def run_translation_pipeline(
@@ -102,10 +146,18 @@ def run_translation_pipeline(
     extract_audio_wav(input_video, audio_16k, sample_rate=16000)
 
     audio_bg: Path | None = None
+    effective_bg_volume = 0.0
     needs_dub = options.output_mode in ("dub_and_burn_subs", "dub_only")
-    if needs_dub and options.background_volume > 0.0:
-        audio_bg = job_dir / f"audio_bg_{quality.audio_sample_rate}.wav"
-        extract_audio_wav(input_video, audio_bg, sample_rate=quality.audio_sample_rate)
+    if needs_dub:
+        audio_bg, effective_bg_volume = prepare_background_audio(
+            input_video=input_video,
+            job_dir=job_dir,
+            audio_sample_rate=quality.audio_sample_rate,
+            separate_vocals=options.separate_vocals,
+            background_volume=options.background_volume,
+            on_progress=lambda r, m: notify("Séparation" if options.separate_vocals else "Extraction", 5.0 + r * 5.0, m),
+            cancel_check=cancel_check,
+        )
     notify("Extraction", 10.0, "Audio extrait avec succès.")
 
     # Étape 2 : Transcription source (10% -> 45%)
@@ -194,7 +246,7 @@ def run_translation_pipeline(
             dubbed_wav=raw_dub_wav,
             original_wav=audio_bg,
             output_wav=mixed_dub_wav,
-            background_volume=options.background_volume,
+            background_volume=effective_bg_volume,
             target_sample_rate=quality.audio_sample_rate,
         )
     else:

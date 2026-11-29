@@ -11,11 +11,16 @@ MODELS_DIR = BASE_DIR / "models"
 PIPER_DIR = MODELS_DIR / "piper"
 WHISPER_DIR = MODELS_DIR / "whisper"
 TRANSLATION_DIR = MODELS_DIR / "translation"
+UVR_DIR = MODELS_DIR / "uvr"
 JOBS_DIR = BASE_DIR / "jobs"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "sortie_fr"
 
-for _d in (MODELS_DIR, PIPER_DIR, WHISPER_DIR, TRANSLATION_DIR, JOBS_DIR, DEFAULT_OUTPUT_DIR):
+for _d in (MODELS_DIR, PIPER_DIR, WHISPER_DIR, TRANSLATION_DIR, UVR_DIR, JOBS_DIR, DEFAULT_OUTPUT_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+UVR_MODEL_REPO = "mortimerme/repocollect"
+UVR_MODEL_FILENAME = "UVR-MDX-NET-Inst_HQ_4.onnx"
+UVR_MODEL_SUBPATH = f"onnx/{UVR_MODEL_FILENAME}"
 
 
 @dataclass(frozen=True)

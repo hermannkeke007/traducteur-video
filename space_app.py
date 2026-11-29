@@ -64,7 +64,7 @@ def _execute_translation(
     video_quality: str,
     whisper_model: str,
     voice_id: str,
-    background_volume: float,
+    background_volume: str | float,
     subtitle_mode: str,
     domain_glossary: str,
     progress=gr.Progress(),
@@ -75,6 +75,14 @@ def _execute_translation(
     paths = [video_files] if isinstance(video_files, str) else list(video_files)
     if not paths:
         raise gr.Error("Sélectionne ou dépose d'abord une ou plusieurs vidéos.")
+
+    bg_raw = str(background_volume or "0.0")
+    if bg_raw.startswith("separate:"):
+        separate_vocals = True
+        bg_val = float(bg_raw.split(":", 1)[1] or 0.75)
+    else:
+        separate_vocals = False
+        bg_val = float(bg_raw)
 
     all_downloads: list[str] = []
     all_rows: list[list] = []
@@ -113,7 +121,8 @@ def _execute_translation(
             target_lang=target_lang,
             whisper_model=whisper_model,
             voice_id=voice_id,
-            background_volume=float(background_volume),
+            background_volume=bg_val,
+            separate_vocals=separate_vocals,
             subtitle_mode=subtitle_mode,
             video_quality=video_quality,
             domain_glossary=domain_glossary,
@@ -213,11 +222,13 @@ def build_demo() -> gr.Blocks:
                     bg_dd = gr.Dropdown(
                         label="Fond sonore original",
                         choices=[
-                            ("Muet (voix doublée seule · Recommandé)", 0.0),
-                            ("Discret (15 %)", 0.15),
-                            ("Présent (30 %)", 0.30),
+                            ("Muet (voix doublée seule · Recommandé)", "0.0"),
+                            ("Musique & bruitages seuls (voix source supprimée · IA)", "separate:0.75"),
+                            ("Musique & bruitages discrets (voix source supprimée · IA)", "separate:0.40"),
+                            ("Original discret brut (15 % · avec voix source)", "0.15"),
+                            ("Original présent brut (30 % · avec voix source)", "0.30"),
                         ],
-                        value=0.0,
+                        value="0.0",
                     )
                     sub_mode_dd = gr.Dropdown(
                         label="Sous-titres incrustés",

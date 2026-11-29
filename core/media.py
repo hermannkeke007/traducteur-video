@@ -66,12 +66,17 @@ def get_video_info(video_path: Path) -> VideoInfo:
     return VideoInfo(duration=duration, has_audio=has_audio, width=width, height=height)
 
 
-def extract_audio_wav(video_path: Path, output_wav: Path, sample_rate: int = 16000) -> Path:
-    """Extrait l'audio mono WAV PCM 16-bit."""
+def extract_audio_wav(
+    video_path: Path,
+    output_wav: Path,
+    sample_rate: int = 16000,
+    channels: int = 1,
+) -> Path:
+    """Extrait l'audio WAV PCM 16-bit (mono par défaut, ou stéréo pour UVR)."""
     res = _run_ffmpeg([
         "-i", str(video_path),
         "-vn",
-        "-ac", "1",
+        "-ac", str(max(1, int(channels))),
         "-ar", str(sample_rate),
         "-c:a", "pcm_s16le",
         str(output_wav),

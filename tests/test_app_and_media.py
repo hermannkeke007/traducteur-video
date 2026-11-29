@@ -18,7 +18,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app as web_app  # noqa: E402
-from core.pipeline import JobOptions, run_translation_pipeline  # noqa: E402
+from core.pipeline import (  # noqa: E402
+    JobOptions,
+    prepare_background_audio,
+    resolve_background_volume,
+    run_translation_pipeline,
+)
+from core.separator import (  # noqa: E402
+    _stem_to_soundfile_shape,
+    _to_stereo_float32,
+    separate_vocals_and_instrumental,
+)
 from core.dubber import get_piper_voice  # noqa: E402
 from core.glossary import format_for_tts, get_whisper_initial_prompt, normalize_technical_terms  # noqa: E402
 from core.media import (  # noqa: E402
@@ -467,6 +477,144 @@ class TestBatchQueue(unittest.TestCase):
                 after_cancel = web_app.get_batch(batch_id)
                 self.assertEqual(after_cancel["cancelled"], 2)
                 self.assertEqual(after_cancel["status"], "cancelled")
+
+
+class TestAudioSeparation(unittest.TestCase):
+    def test_channel_helpers_and_chunked_separation(self) -> None:
+        mono = np.ones((100, 1), dtype=np.float32) * 0.25
+        stereo = _to_stereo_float32(mono)
+        self.assertEqual(stereo.shape, (2, 100))
+        self.assertTrue(np.allclose(stereo, 0.25))
+
+        quad = np.zeros((50, 4), dtype=np.float32)
+        self.assertEqual(_to_stereo_float32(quad).shape, (2, 50))
+        self.assertEqual(_stem_to_soundfile_shape(stereo).shape, (100, 2))
+
+        class _FakeStem:
+            def __init__(self, data: np.ndarray) -> None:
+                self.data = data
+
+        class _FakeOut:
+            def __init__(self, inst: np.ndarray, voc: np.ndarray, sr: int) -> None:
+                self.stems = [_FakeStem(inst), _FakeStem(voc)]
+                self.sample_rate = sr
+
+        class _FakeSeparator:
+            def process(self, sample_rate: int, samples: np.ndarray) -> _FakeOut:
+                # Séparation factice : non_vocals = 0.2 * signal, vocals = 0.8 * signal
+                return _FakeOut(samples * 0.2, samples * 0.8, sample_rate)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            in_wav = work / "mix.wav"
+            inst_wav = work / "inst.wav"
+            voc_wav = work / "voc.wav"
+            sr = 44100
+            t = np.linspace(0, 0.5, int(sr * 0.5), dtype=np.float32)
+            sf.write(str(in_wav), 0.5 * np.sin(2 * np.pi * 440 * t), sr)
+
+            progress_events: list[float] = []
+            with patch("core.separator._get_separator", return_value=_FakeSeparator()):
+                result = separate_vocals_and_instrumental(
+                    in_wav,
+                    instrumental_wav=inst_wav,
+                    vocals_wav=voc_wav,
+                    on_progress=lambda r, _m: progress_events.append(r),
+                )
+
+            self.assertEqual(result, inst_wav)
+            self.assertTrue(inst_wav.exists())
+            self.assertTrue(voc_wav.exists())
+            self.assertEqual(progress_events[-1], 1.0)
+            inst_data, inst_sr = sf.read(str(inst_wav), dtype="float32")
+            voc_data, _ = sf.read(str(voc_wav), dtype="float32")
+            self.assertEqual(inst_sr, sr)
+            self.assertEqual(inst_data.ndim, 2)
+            self.assertLess(np.max(np.abs(inst_data)), np.max(np.abs(voc_data)))
+
+    def test_prepare_background_audio_and_api_flags(self) -> None:
+        self.assertEqual(resolve_background_volume(0.0, True), 0.75)
+        self.assertEqual(resolve_background_volume(0.4, True), 0.4)
+        self.assertEqual(resolve_background_volume(0.0, False), 0.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            sample_mp4 = work / "clip.mp4"
+            proc = subprocess.run(
+                [
+                    get_ffmpeg_exe(),
+                    "-hide_banner",
+                    "-y",
+                    "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1.0",
+                    "-f", "lavfi", "-i", "sine=frequency=520:duration=1.0:sample_rate=44100",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-shortest",
+                    str(sample_mp4),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            def _fake_sep(in_wav: Path, instrumental_wav: Path, **_kw) -> Path:
+                data, sr = sf.read(str(in_wav), dtype="float32", always_2d=True)
+                self.assertEqual(sr, 44100)
+                self.assertEqual(data.shape[1], 2)
+                sf.write(str(instrumental_wav), data * 0.25, sr, subtype="PCM_16")
+                return instrumental_wav
+
+            with patch("core.pipeline.separate_vocals_and_instrumental", side_effect=_fake_sep) as m_sep:
+                bg_wav, eff_vol = prepare_background_audio(
+                    input_video=sample_mp4,
+                    job_dir=work,
+                    audio_sample_rate=48000,
+                    separate_vocals=True,
+                    background_volume=0.0,
+                )
+                self.assertEqual(eff_vol, 0.75)
+                self.assertIsNotNone(bg_wav)
+                self.assertTrue(bg_wav.exists())
+                self.assertEqual(m_sep.call_count, 1)
+
+                # Deuxième appel : réutilise audio_instrumental.wav en cache sans re-séparer
+                bg_wav2, eff_vol2 = prepare_background_audio(
+                    input_video=sample_mp4,
+                    job_dir=work,
+                    audio_sample_rate=48000,
+                    separate_vocals=True,
+                    background_volume=0.40,
+                )
+                self.assertEqual(bg_wav2, bg_wav)
+                self.assertEqual(eff_vol2, 0.40)
+                self.assertEqual(m_sep.call_count, 1)
+
+        import io
+        from starlette.datastructures import UploadFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("app._enqueue_job"), patch("app.JOBS_DIR", Path(tmp) / "jobs"):
+                (Path(tmp) / "jobs").mkdir(parents=True, exist_ok=True)
+                coro = web_app.create_batch(
+                    videos=[UploadFile(file=io.BytesIO(b"fake"), filename="cours.mp4")],
+                    output_mode="dub_and_burn_subs",
+                    source_lang="en",
+                    target_lang="fr",
+                    whisper_model="base",
+                    voice_id="fr_FR-siwis-medium",
+                    background_volume=0.0,
+                    separate_vocals=True,
+                    subtitle_mode="target",
+                    video_quality="high",
+                    domain_glossary="network_telecom",
+                    output_dir=str(Path(tmp) / "out"),
+                )
+                try:
+                    coro.send(None)
+                except StopIteration as stop:
+                    res = stop.value
+                job_info = web_app.get_job(res["job_ids"][0])
+                self.assertTrue(job_info["options"]["separate_vocals"])
+                self.assertEqual(job_info["options"]["background_volume"], 0.75)
 
 
 if __name__ == "__main__":

@@ -42,8 +42,14 @@ from core.config import (
 )
 from core.dubber import generate_voice_preview, synthesize_dubbed_track
 from core.glossary import DOMAIN_GLOSSARIES
-from core.media import extract_audio_wav, get_video_info, mix_dubbed_with_background, render_final_video
-from core.pipeline import JobOptions, JobResult, run_translation_pipeline
+from core.media import get_video_info, mix_dubbed_with_background, render_final_video
+from core.pipeline import (
+    JobOptions,
+    JobResult,
+    prepare_background_audio,
+    resolve_background_volume,
+    run_translation_pipeline,
+)
 from core.subtitles import TranscriptSegment, write_srt, write_vtt
 
 STATIC_DIR = BASE_DIR / "static"
@@ -126,6 +132,7 @@ class JobState:
                 "whisper_model": self.options.whisper_model,
                 "voice_id": self.options.voice_id,
                 "background_volume": self.options.background_volume,
+                "separate_vocals": self.options.separate_vocals,
                 "subtitle_mode": self.options.subtitle_mode,
                 "video_quality": self.options.video_quality,
                 "domain_glossary": self.options.domain_glossary,
@@ -546,6 +553,7 @@ def _create_and_queue_single_job(
     video_quality: str,
     domain_glossary: str,
     target_output_dir: Path,
+    separate_vocals: bool = False,
 ) -> JobState:
     safe_name = _sanitize_upload_filename(video.filename)
     job_id = uuid.uuid4().hex[:10]
@@ -564,7 +572,8 @@ def _create_and_queue_single_job(
         target_lang=target_lang,
         whisper_model=base_whisper,
         voice_id=voice_id,
-        background_volume=max(0.0, min(0.5, float(background_volume))),
+        background_volume=resolve_background_volume(background_volume, separate_vocals),
+        separate_vocals=bool(separate_vocals),
         subtitle_mode=subtitle_mode if subtitle_mode in ("target", "fr", "bilingual") else "target",
         video_quality=video_quality,
         domain_glossary=domain_glossary,
@@ -593,6 +602,7 @@ async def create_job(
     whisper_model: str = Form("base"),
     voice_id: str = Form("fr_FR-siwis-medium"),
     background_volume: float = Form(0.0),
+    separate_vocals: bool = Form(False),
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
     domain_glossary: str = Form("network_telecom"),
@@ -606,7 +616,7 @@ async def create_job(
     job = _create_and_queue_single_job(
         video, output_mode, source_lang, target_lang, base_whisper,
         voice_id, background_volume, subtitle_mode, video_quality,
-        domain_glossary, target_output_dir,
+        domain_glossary, target_output_dir, separate_vocals=separate_vocals,
     )
     return {"job_id": job.job_id}
 
@@ -620,6 +630,7 @@ async def create_batch(
     whisper_model: str = Form("base"),
     voice_id: str = Form("fr_FR-siwis-medium"),
     background_volume: float = Form(0.0),
+    separate_vocals: bool = Form(False),
     subtitle_mode: str = Form("target"),
     video_quality: str = Form("high"),
     domain_glossary: str = Form("network_telecom"),
@@ -643,7 +654,7 @@ async def create_batch(
         job = _create_and_queue_single_job(
             vid, output_mode, source_lang, target_lang, base_whisper,
             voice_id, background_volume, subtitle_mode, video_quality,
-            domain_glossary, target_output_dir,
+            domain_glossary, target_output_dir, separate_vocals=separate_vocals,
         )
         created_jobs.append(job)
 
@@ -827,15 +838,21 @@ def rerender_job(job_id: str, payload: RerenderRequest) -> dict:
                     on_progress=lambda r, m: _update_job_progress(job, "Doublage", 65.0 + r * 20.0, m),
                     cancel_check=lambda: job.cancelled,
                 )
-                audio_bg = job.job_dir / f"audio_bg_{quality.audio_sample_rate}.wav"
-                if job.options.background_volume > 0 and not audio_bg.exists():
-                    extract_audio_wav(job.input_path, audio_bg, sample_rate=quality.audio_sample_rate)
+                audio_bg, effective_bg_volume = prepare_background_audio(
+                    input_video=job.input_path,
+                    job_dir=job.job_dir,
+                    audio_sample_rate=quality.audio_sample_rate,
+                    separate_vocals=job.options.separate_vocals,
+                    background_volume=job.options.background_volume,
+                    on_progress=lambda r, m: _update_job_progress(job, "Séparation", 85.0 + r * 2.0, m),
+                    cancel_check=lambda: job.cancelled,
+                )
                 mixed_dub = job.job_dir / "dub_fr_mixed.wav"
                 mix_dubbed_with_background(
                     raw_dub,
-                    audio_bg if job.options.background_volume > 0 else None,
+                    audio_bg,
                     mixed_dub,
-                    background_volume=job.options.background_volume,
+                    background_volume=effective_bg_volume,
                     target_sample_rate=quality.audio_sample_rate,
                 )
 

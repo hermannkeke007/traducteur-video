@@ -469,7 +469,14 @@ form.addEventListener("submit", async (e) => {
   formData.append("video_quality", videoQualitySel.value);
   formData.append("whisper_model", whisperModelSel.value);
   formData.append("voice_id", voiceIdSel.value);
-  formData.append("background_volume", bgVolumeSel.value);
+  const bgChoice = bgVolumeSel.value;
+  if (bgChoice.startsWith("separate:")) {
+    formData.append("separate_vocals", "true");
+    formData.append("background_volume", bgChoice.split(":")[1] || "0.75");
+  } else {
+    formData.append("separate_vocals", "false");
+    formData.append("background_volume", bgChoice);
+  }
   formData.append("subtitle_mode", subtitleModeSel.value);
   formData.append("domain_glossary", domainGlossarySel.value);
   formData.append("output_dir", outputDirInput.value.trim());
