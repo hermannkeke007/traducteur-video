@@ -177,6 +177,11 @@ def index() -> HTMLResponse:
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(path=str(STATIC_DIR / "app.ico"), media_type="image/x-icon")
+
+
 @app.get("/api/config")
 def get_config() -> dict:
     return {

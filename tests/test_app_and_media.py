@@ -258,7 +258,10 @@ class TestPipelineAndWebAPI(unittest.TestCase):
             web_app.get_job("inexistant")
         self.assertEqual(ctx.exception.status_code, 404)
 
-        for asset in ("index.html", "styles.css", "app.js"):
+        fav = web_app.favicon()
+        self.assertTrue(Path(fav.path).exists())
+
+        for asset in ("index.html", "styles.css", "app.js", "logo.png", "app.ico"):
             self.assertTrue((ROOT / "static" / asset).exists(), f"Missing {asset}")
 
 

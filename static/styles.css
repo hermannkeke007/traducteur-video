@@ -52,6 +52,15 @@ body {
   min-width: 0;
 }
 
+.brand-logo {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+}
+
 .brand-badge {
   background: linear-gradient(135deg, #2563eb, #06b6d4);
   color: #fff;
