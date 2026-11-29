@@ -422,5 +422,52 @@ class TestNetworkTelecomGlossary(unittest.TestCase):
         self.assertEqual(format_for_tts("OSPF", target_lang="fr", domain="general"), "OSPF")
 
 
+class TestBatchQueue(unittest.TestCase):
+    def test_batch_creation_status_and_cancel(self) -> None:
+        import io
+        from starlette.datastructures import UploadFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            uploads = [
+                UploadFile(file=io.BytesIO(b"fake1"), filename="cours_1.mp4"),
+                UploadFile(file=io.BytesIO(b"fake2"), filename="cours_2.ts"),
+            ]
+
+            with patch("app._enqueue_job") as mock_enqueue, patch("app.JOBS_DIR", Path(tmp) / "jobs"):
+                (Path(tmp) / "jobs").mkdir(parents=True, exist_ok=True)
+                coro = web_app.create_batch(
+                    videos=uploads,
+                    output_mode="dub_and_burn_subs",
+                    source_lang="en",
+                    target_lang="fr",
+                    whisper_model="base",
+                    voice_id="fr_FR-siwis-medium",
+                    background_volume=0.0,
+                    subtitle_mode="target",
+                    video_quality="high",
+                    domain_glossary="network_telecom",
+                    output_dir=str(out_dir),
+                )
+                try:
+                    coro.send(None)
+                except StopIteration as stop:
+                    res = stop.value
+
+                batch_id = res["batch_id"]
+                self.assertEqual(len(res["job_ids"]), 2)
+                self.assertEqual(mock_enqueue.call_count, 2)
+
+                status = web_app.get_batch(batch_id)
+                self.assertEqual(status["total"], 2)
+                self.assertEqual(status["queued"], 2)
+                self.assertEqual(status["status"], "running")
+
+                web_app.cancel_batch(batch_id)
+                after_cancel = web_app.get_batch(batch_id)
+                self.assertEqual(after_cancel["cancelled"], 2)
+                self.assertEqual(after_cancel["status"], "cancelled")
+
+
 if __name__ == "__main__":
     unittest.main()

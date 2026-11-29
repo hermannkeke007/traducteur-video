@@ -57,7 +57,7 @@ def preview_voice_gradio(voice_id: str):
 
 
 def _execute_translation(
-    video_path: str | None,
+    video_files: str | list[str] | None,
     source_lang: str,
     target_lang: str,
     output_mode: str,
@@ -69,76 +69,83 @@ def _execute_translation(
     domain_glossary: str,
     progress=gr.Progress(),
 ):
-    if not video_path:
-        raise gr.Error("Sélectionne ou dépose d'abord une vidéo.")
+    if not video_files:
+        raise gr.Error("Sélectionne ou dépose d'abord une ou plusieurs vidéos.")
 
-    src_path = Path(video_path)
-    if not src_path.exists():
-        raise gr.Error("Le fichier vidéo téléversé est introuvable.")
+    paths = [video_files] if isinstance(video_files, str) else list(video_files)
+    if not paths:
+        raise gr.Error("Sélectionne ou dépose d'abord une ou plusieurs vidéos.")
 
-    ext = src_path.suffix.lower()
-    if ext not in ALLOWED_MEDIA_EXTENSIONS:
-        raise gr.Error("Format de fichier non autorisé.")
-    if src_path.stat().st_size > MAX_UPLOAD_MB * 1024 * 1024:
-        raise gr.Error(f"Fichier trop volumineux (limite : {MAX_UPLOAD_MB} Mo).")
+    all_downloads: list[str] = []
+    all_rows: list[list] = []
+    first_video_out: str | None = None
+    total = len(paths)
 
-    safe_stem = re.sub(r"[^A-Za-z0-9._ -]", "_", src_path.stem).strip(" .-")[:80] or "video"
-    job_id = uuid.uuid4().hex[:10]
-    job_dir = JOBS_DIR / job_id
-    out_dir = job_dir / "output"
-    job_dir.mkdir(parents=True, exist_ok=True)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    for idx, video_path in enumerate(paths, start=1):
+        src_path = Path(video_path)
+        if not src_path.exists():
+            raise gr.Error(f"Le fichier vidéo '{src_path.name}' est introuvable.")
 
-    local_input = job_dir / f"{safe_stem}{ext}"
-    shutil.copy2(src_path, local_input)
+        ext = src_path.suffix.lower()
+        if ext not in ALLOWED_MEDIA_EXTENSIONS:
+            raise gr.Error(f"Format non autorisé pour '{src_path.name}'.")
+        if src_path.stat().st_size > MAX_UPLOAD_MB * 1024 * 1024:
+            raise gr.Error(f"Fichier '{src_path.name}' trop volumineux (limite : {MAX_UPLOAD_MB} Mo).")
 
-    def on_stage(stage: str, pct: float, msg: str) -> None:
-        progress(pct / 100.0, desc=f"[{stage}] {msg}")
+        safe_stem = re.sub(r"[^A-Za-z0-9._ -]", "_", src_path.stem).strip(" .-")[:80] or "video"
+        job_id = uuid.uuid4().hex[:10]
+        job_dir = JOBS_DIR / job_id
+        out_dir = job_dir / "output"
+        job_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
 
-    options = JobOptions(
-        output_mode=output_mode,
-        source_lang=source_lang,
-        target_lang=target_lang,
-        whisper_model=whisper_model,
-        voice_id=voice_id,
-        background_volume=float(background_volume),
-        subtitle_mode=subtitle_mode,
-        video_quality=video_quality,
-        domain_glossary=domain_glossary,
-        output_dir=out_dir,
-        output_basename=safe_stem,
-    )
+        local_input = job_dir / f"{safe_stem}{ext}"
+        shutil.copy2(src_path, local_input)
 
-    res = run_translation_pipeline(
-        input_video=local_input,
-        job_dir=job_dir,
-        options=options,
-        on_stage=on_stage,
-    )
+        def on_stage(stage: str, pct: float, msg: str, _idx: int = idx, _name: str = src_path.name) -> None:
+            overall = ((_idx - 1) + (pct / 100.0)) / total
+            prefix = f"[{_idx}/{total} · {_name}] " if total > 1 else ""
+            progress(overall, desc=f"{prefix}[{stage}] {msg}")
 
-    download_files: list[str] = []
-    if res.output_video and res.output_video.exists():
-        download_files.append(str(res.output_video))
-    for p in (res.srt_target, res.srt_bilingual, res.srt_source):
-        if p and p.exists():
-            download_files.append(str(p))
+        options = JobOptions(
+            output_mode=output_mode,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            whisper_model=whisper_model,
+            voice_id=voice_id,
+            background_volume=float(background_volume),
+            subtitle_mode=subtitle_mode,
+            video_quality=video_quality,
+            domain_glossary=domain_glossary,
+            output_dir=out_dir,
+            output_basename=safe_stem,
+        )
 
-    rows = [
-        [s.index, f"{s.start:.1f}s → {s.end:.1f}s", s.text_en, s.text_fr]
-        for s in res.segments
-    ]
-    video_out = str(res.output_video) if (res.output_video and res.output_video.exists()) else None
-    status_text = (
-        f"Terminé ({res.source_lang.upper()} → {res.target_lang.upper()}) · "
-        f"{len(res.segments)} phrases traduites."
-    )
-    return video_out, download_files, rows, status_text
+        res = run_translation_pipeline(
+            input_video=local_input,
+            job_dir=job_dir,
+            options=options,
+            on_stage=on_stage,
+        )
+
+        if res.output_video and res.output_video.exists():
+            vid_str = str(res.output_video)
+            all_downloads.append(vid_str)
+            if first_video_out is None:
+                first_video_out = vid_str
+        for p in (res.srt_target, res.srt_bilingual, res.srt_source):
+            if p and p.exists():
+                all_downloads.append(str(p))
+
+        for s in res.segments:
+            label_idx = f"{idx}.{s.index}" if total > 1 else s.index
+            all_rows.append([label_idx, f"{s.start:.1f}s → {s.end:.1f}s", s.text_en, s.text_fr])
+
+    status_text = f"Terminé : {total} vidéo(s) traitée(s) · {len(all_rows)} phrases traduites."
+    return first_video_out, all_downloads, all_rows, status_text
 
 
-if spaces is not None:
-    run_translation_task = spaces.GPU(duration=180)(_execute_translation)
-else:
-    run_translation_task = _execute_translation
+run_translation_task = _execute_translation
 
 
 def build_demo() -> gr.Blocks:
@@ -154,7 +161,8 @@ def build_demo() -> gr.Blocks:
         with gr.Row():
             with gr.Column(scale=5):
                 video_in = gr.File(
-                    label="1. Vidéo source (MP4, MKV, MOV, AVI, WebM, TS...)",
+                    label="1. Vidéo(s) source (MP4, MKV, MOV, AVI, WebM, TS · Lot accepté)",
+                    file_count="multiple",
                     file_types=[
                         ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v",
                         ".ts", ".mts", ".m2ts", ".flv", ".wmv", ".mpg", ".mpeg",
@@ -234,7 +242,7 @@ def build_demo() -> gr.Blocks:
                 files_out = gr.Files(label="Fichiers à télécharger (.mp4, .srt)")
                 subs_table = gr.Dataframe(
                     headers=["#", "Temps", "Original", "Traduction"],
-                    datatype=["number", "str", "str", "str"],
+                    datatype=["str", "str", "str", "str"],
                     label="Sous-titres générés",
                     wrap=True,
                 )

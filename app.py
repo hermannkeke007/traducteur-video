@@ -6,6 +6,7 @@ import argparse
 import ctypes
 import math
 import os
+import queue
 import re
 import shutil
 import socket
@@ -136,9 +137,20 @@ class JobState:
 
 _JOBS_LOCK = threading.Lock()
 _JOBS: dict[str, JobState] = {}
+_BATCHES: dict[str, list[str]] = {}
+_JOB_QUEUE: queue.Queue[str] = queue.Queue()
+_WORKER_STARTED = False
+_WORKER_LOCK = threading.Lock()
 
 
 def _run_job_worker(job: JobState) -> None:
+    if job.cancelled:
+        job.status = "cancelled"
+        job.stage = "Annulé"
+        job.message = "Traitement annulé."
+        job.add_log("Traitement annulé avant démarrage.")
+        return
+
     job.status = "running"
     job.add_log(f"Démarrage du traitement : {job.filename}")
 
@@ -456,20 +468,42 @@ def _cleanup_old_jobs(max_age_seconds: int = 7200) -> None:
                 pass
 
 
-@app.post("/api/jobs")
-async def create_job(
-    video: UploadFile = File(...),
-    output_mode: str = Form("dub_and_burn_subs"),
-    source_lang: str = Form("en"),
-    target_lang: str = Form("fr"),
-    whisper_model: str = Form("base"),
-    voice_id: str = Form("fr_FR-siwis-medium"),
-    background_volume: float = Form(0.0),
-    subtitle_mode: str = Form("target"),
-    video_quality: str = Form("high"),
-    domain_glossary: str = Form("network_telecom"),
-    output_dir: str = Form(""),
-) -> dict:
+def _queue_worker_loop() -> None:
+    while True:
+        job_id = _JOB_QUEUE.get()
+        try:
+            with _JOBS_LOCK:
+                job = _JOBS.get(job_id)
+            if job is not None:
+                _run_job_worker(job)
+        finally:
+            _JOB_QUEUE.task_done()
+
+
+def _ensure_queue_worker() -> None:
+    global _WORKER_STARTED
+    with _WORKER_LOCK:
+        if not _WORKER_STARTED:
+            threading.Thread(target=_queue_worker_loop, daemon=True).start()
+            _WORKER_STARTED = True
+
+
+def _enqueue_job(job: JobState) -> None:
+    _ensure_queue_worker()
+    _JOB_QUEUE.put(job.job_id)
+
+
+def _validate_job_inputs(
+    output_mode: str,
+    source_lang: str,
+    target_lang: str,
+    whisper_model: str,
+    voice_id: str,
+    background_volume: float,
+    video_quality: str,
+    domain_glossary: str,
+    output_dir: str,
+) -> tuple[str, Path]:
     base_whisper = whisper_model[:-3] if whisper_model.endswith(".en") else whisper_model
     if base_whisper not in WHISPER_MODELS:
         raise HTTPException(status_code=400, detail="Modèle Whisper invalide.")
@@ -488,21 +522,38 @@ async def create_job(
     if not math.isfinite(background_volume):
         raise HTTPException(status_code=400, detail="Volume de fond sonore invalide.")
 
-    safe_name = _sanitize_upload_filename(video.filename)
-    _cleanup_old_jobs()
-    job_id = uuid.uuid4().hex[:10]
-    job_dir = JOBS_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-
     if PUBLIC_MODE:
-        target_output_dir = job_dir / "output"
-        target_output_dir.mkdir(parents=True, exist_ok=True)
+        target_output_dir = DEFAULT_OUTPUT_DIR
     else:
         target_output_dir = Path(output_dir.strip()).expanduser() if output_dir.strip() else DEFAULT_OUTPUT_DIR
         try:
             target_output_dir.mkdir(parents=True, exist_ok=True)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Dossier de sortie invalide : {exc}") from exc
+
+    return base_whisper, target_output_dir
+
+
+def _create_and_queue_single_job(
+    video: UploadFile,
+    output_mode: str,
+    source_lang: str,
+    target_lang: str,
+    base_whisper: str,
+    voice_id: str,
+    background_volume: float,
+    subtitle_mode: str,
+    video_quality: str,
+    domain_glossary: str,
+    target_output_dir: Path,
+) -> JobState:
+    safe_name = _sanitize_upload_filename(video.filename)
+    job_id = uuid.uuid4().hex[:10]
+    job_dir = JOBS_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    final_output_dir = (job_dir / "output") if PUBLIC_MODE else target_output_dir
+    final_output_dir.mkdir(parents=True, exist_ok=True)
 
     input_path = job_dir / f"input_{safe_name}"
     _save_upload_limited(video, input_path, max_bytes=MAX_UPLOAD_MB * 1024 * 1024)
@@ -517,7 +568,7 @@ async def create_job(
         subtitle_mode=subtitle_mode if subtitle_mode in ("target", "fr", "bilingual") else "target",
         video_quality=video_quality,
         domain_glossary=domain_glossary,
-        output_dir=target_output_dir,
+        output_dir=final_output_dir,
         output_basename=Path(safe_name).stem,
     )
     job = JobState(
@@ -529,10 +580,141 @@ async def create_job(
     )
     with _JOBS_LOCK:
         _JOBS[job_id] = job
+    _enqueue_job(job)
+    return job
 
-    thread = threading.Thread(target=_run_job_worker, args=(job,), daemon=True)
-    thread.start()
-    return {"job_id": job_id}
+
+@app.post("/api/jobs")
+async def create_job(
+    video: UploadFile = File(...),
+    output_mode: str = Form("dub_and_burn_subs"),
+    source_lang: str = Form("en"),
+    target_lang: str = Form("fr"),
+    whisper_model: str = Form("base"),
+    voice_id: str = Form("fr_FR-siwis-medium"),
+    background_volume: float = Form(0.0),
+    subtitle_mode: str = Form("target"),
+    video_quality: str = Form("high"),
+    domain_glossary: str = Form("network_telecom"),
+    output_dir: str = Form(""),
+) -> dict:
+    base_whisper, target_output_dir = _validate_job_inputs(
+        output_mode, source_lang, target_lang, whisper_model,
+        voice_id, background_volume, video_quality, domain_glossary, output_dir,
+    )
+    _cleanup_old_jobs()
+    job = _create_and_queue_single_job(
+        video, output_mode, source_lang, target_lang, base_whisper,
+        voice_id, background_volume, subtitle_mode, video_quality,
+        domain_glossary, target_output_dir,
+    )
+    return {"job_id": job.job_id}
+
+
+@app.post("/api/batches")
+async def create_batch(
+    videos: list[UploadFile] = File(...),
+    output_mode: str = Form("dub_and_burn_subs"),
+    source_lang: str = Form("en"),
+    target_lang: str = Form("fr"),
+    whisper_model: str = Form("base"),
+    voice_id: str = Form("fr_FR-siwis-medium"),
+    background_volume: float = Form(0.0),
+    subtitle_mode: str = Form("target"),
+    video_quality: str = Form("high"),
+    domain_glossary: str = Form("network_telecom"),
+    output_dir: str = Form(""),
+) -> dict:
+    max_files = 20 if PUBLIC_MODE else 100
+    if not videos:
+        raise HTTPException(status_code=400, detail="Aucune vidéo sélectionnée.")
+    if len(videos) > max_files:
+        raise HTTPException(status_code=400, detail=f"Maximum {max_files} vidéos par lot.")
+
+    base_whisper, target_output_dir = _validate_job_inputs(
+        output_mode, source_lang, target_lang, whisper_model,
+        voice_id, background_volume, video_quality, domain_glossary, output_dir,
+    )
+    _cleanup_old_jobs()
+
+    batch_id = uuid.uuid4().hex[:10]
+    created_jobs: list[JobState] = []
+    for vid in videos:
+        job = _create_and_queue_single_job(
+            vid, output_mode, source_lang, target_lang, base_whisper,
+            voice_id, background_volume, subtitle_mode, video_quality,
+            domain_glossary, target_output_dir,
+        )
+        created_jobs.append(job)
+
+    with _JOBS_LOCK:
+        _BATCHES[batch_id] = [j.job_id for j in created_jobs]
+
+    return {"batch_id": batch_id, "job_ids": [j.job_id for j in created_jobs]}
+
+
+@app.get("/api/batches/{batch_id}")
+def get_batch(batch_id: str) -> dict:
+    with _JOBS_LOCK:
+        job_ids = _BATCHES.get(batch_id)
+        if job_ids is None:
+            raise HTTPException(status_code=404, detail="Lot introuvable.")
+        jobs = [_JOBS[jid] for jid in job_ids if jid in _JOBS]
+
+    total = len(jobs)
+    completed = sum(1 for j in jobs if j.status == "completed")
+    failed = sum(1 for j in jobs if j.status == "failed")
+    cancelled = sum(1 for j in jobs if j.status == "cancelled")
+    running = sum(1 for j in jobs if j.status == "running")
+    queued = sum(1 for j in jobs if j.status == "queued")
+    done_count = completed + failed + cancelled
+    overall_progress = round(sum(j.progress for j in jobs) / max(total, 1), 1)
+
+    if running > 0 or queued > 0:
+        batch_status = "running"
+    elif failed > 0 and completed == 0:
+        batch_status = "failed"
+    elif cancelled == total and total > 0:
+        batch_status = "cancelled"
+    else:
+        batch_status = "completed"
+
+    active_job = next((j for j in jobs if j.status == "running"), None) or next(
+        (j for j in jobs if j.status == "queued"), None
+    )
+    return {
+        "batch_id": batch_id,
+        "status": batch_status,
+        "total": total,
+        "completed": completed,
+        "failed": failed,
+        "cancelled": cancelled,
+        "running": running,
+        "queued": queued,
+        "done_count": done_count,
+        "overall_progress": overall_progress,
+        "active_filename": active_job.filename if active_job else "",
+        "active_stage": active_job.stage if active_job else ("Terminé" if completed else "Erreur"),
+        "active_message": active_job.message if active_job else f"{completed}/{total} vidéo(s) terminée(s).",
+        "jobs": [j.to_dict() for j in jobs],
+    }
+
+
+@app.post("/api/batches/{batch_id}/cancel")
+def cancel_batch(batch_id: str) -> dict:
+    with _JOBS_LOCK:
+        job_ids = _BATCHES.get(batch_id)
+        if job_ids is None:
+            raise HTTPException(status_code=404, detail="Lot introuvable.")
+        for jid in job_ids:
+            job = _JOBS.get(jid)
+            if job:
+                job.cancelled = True
+                if job.status == "queued":
+                    job.status = "cancelled"
+                    job.stage = "Annulé"
+                    job.message = "Traitement annulé."
+    return {"ok": True}
 
 
 @app.get("/api/jobs")
@@ -569,6 +751,10 @@ def cancel_job(job_id: str) -> dict:
     if not job:
         raise HTTPException(status_code=404, detail="Tâche introuvable.")
     job.cancelled = True
+    if job.status == "queued":
+        job.status = "cancelled"
+        job.stage = "Annulé"
+        job.message = "Traitement annulé."
     return {"ok": True}
 
 

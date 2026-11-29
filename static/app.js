@@ -28,11 +28,16 @@ const subtitleModeSel = document.getElementById("subtitle-mode");
 const domainGlossarySel = document.getElementById("domain-glossary");
 
 const emptyState = document.getElementById("empty-state");
+const selectedFilesBox = document.getElementById("selected-files-box");
+const selectedFilesCount = document.getElementById("selected-files-count");
+const selectedFilesList = document.getElementById("selected-files-list");
+const clearFilesBtn = document.getElementById("clear-files-btn");
 const progressPanel = document.getElementById("progress-panel");
 const stageBadge = document.getElementById("stage-badge");
 const progressMsg = document.getElementById("progress-message");
 const progressPct = document.getElementById("progress-pct");
 const progressBar = document.getElementById("progress-bar");
+const batchQueueEl = document.getElementById("batch-queue");
 const logsPre = document.getElementById("logs-pre");
 const errorBox = document.getElementById("error-box");
 
@@ -47,13 +52,15 @@ const resultTrack = document.getElementById("result-track");
 const segmentsList = document.getElementById("segments-list");
 const rerenderBtn = document.getElementById("rerender-btn");
 
-let selectedFile = null;
+let selectedFiles = [];
 let currentJobId = null;
+let currentBatchId = null;
 let pollTimer = null;
 let currentSegments = [];
 let lastOutputDir = "";
 let allVoices = [];
 let isPublicMode = false;
+let latestBatchJobs = [];
 
 async function loadConfig() {
   const res = await fetch("/api/config");
@@ -127,20 +134,26 @@ swapLangsBtn.addEventListener("click", () => {
 
 function updateOutputNamePreview() {
   const tgt = (targetLangSel.value || "fr").toLowerCase();
-  if (!selectedFile) {
+  if (selectedFiles.length === 0) {
     outputNamePreview.innerHTML = `La vidéo traduite et ses sous-titres seront enregistrés avec le suffixe <code>_${escapeHtml(tgt)}</code>.`;
     return;
   }
-  const dot = selectedFile.name.lastIndexOf(".");
-  const stem = dot > 0 ? selectedFile.name.slice(0, dot) : selectedFile.name;
-  const suffix = `_${tgt}`;
-  const outStem = stem.toLowerCase().endsWith(suffix) || stem.toLowerCase().endsWith(` ${tgt}`) ? stem : `${stem}${suffix}`;
   const mode = outputModeSel.value;
-  if (mode === "srt_only") {
-    outputNamePreview.innerHTML = `Fichier généré : <strong>${escapeHtml(outStem)}.srt</strong>`;
-  } else {
-    outputNamePreview.innerHTML = `Fichiers générés : <strong>${escapeHtml(outStem)}.mp4</strong> et <strong>${escapeHtml(outStem)}.srt</strong>`;
+  if (selectedFiles.length === 1) {
+    const first = selectedFiles[0];
+    const dot = first.name.lastIndexOf(".");
+    const stem = dot > 0 ? first.name.slice(0, dot) : first.name;
+    const suffix = `_${tgt}`;
+    const outStem = stem.toLowerCase().endsWith(suffix) || stem.toLowerCase().endsWith(` ${tgt}`) ? stem : `${stem}${suffix}`;
+    if (mode === "srt_only") {
+      outputNamePreview.innerHTML = `Fichier généré : <strong>${escapeHtml(outStem)}.srt</strong>`;
+    } else {
+      outputNamePreview.innerHTML = `Fichiers générés : <strong>${escapeHtml(outStem)}.mp4</strong> et <strong>${escapeHtml(outStem)}.srt</strong>`;
+    }
+    return;
   }
+  const extDesc = mode === "srt_only" ? `_${escapeHtml(tgt)}.srt` : `_${escapeHtml(tgt)}.mp4 &amp; _${escapeHtml(tgt)}.srt`;
+  outputNamePreview.innerHTML = `Lot de <strong>${selectedFiles.length} vidéos</strong> → nommage automatique <code>*${extDesc}</code>`;
 }
 
 outputDirInput.addEventListener("change", () => {
@@ -340,22 +353,74 @@ function updateModeVisibility() {
 
 outputModeSel.addEventListener("change", updateModeVisibility);
 
-function setSelectedFile(file) {
-  if (!file) return;
-  selectedFile = file;
-  const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-  dropzoneLabel.innerHTML = `<strong>${escapeHtml(file.name)}</strong>`;
-  fileMeta.textContent = `${sizeMb} Mo · Prêt pour traduction`;
-  submitBtn.disabled = false;
+function renderSelectedFiles() {
+  const count = selectedFiles.length;
+  submitBtn.disabled = count === 0;
+  if (count === 0) {
+    dropzoneLabel.innerHTML = `Glisse une ou plusieurs vidéos ici ou <span>clique pour choisir</span>`;
+    fileMeta.textContent = "MP4, MKV, MOV, AVI, WebM, TS · Lot multi-vidéos accepté";
+    selectedFilesBox.classList.add("hidden");
+    selectedFilesList.innerHTML = "";
+    updateOutputNamePreview();
+    return;
+  }
+
+  const totalMb = selectedFiles.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024);
+  if (count === 1) {
+    dropzoneLabel.innerHTML = `<strong>${escapeHtml(selectedFiles[0].name)}</strong>`;
+    fileMeta.textContent = `${totalMb.toFixed(1)} Mo · Clique ou glisse pour ajouter d'autres vidéos`;
+  } else {
+    dropzoneLabel.innerHTML = `<strong>${count} vidéos prêtes pour le lot</strong>`;
+    fileMeta.textContent = `${totalMb.toFixed(1)} Mo au total · Traitement séquentiel automatique`;
+  }
+
+  selectedFilesCount.textContent = `${count} vidéo${count > 1 ? "s" : ""} dans le lot`;
+  selectedFilesBox.classList.remove("hidden");
+  selectedFilesList.innerHTML = selectedFiles
+    .map((f, i) => {
+      const mb = (f.size / (1024 * 1024)).toFixed(1);
+      return `<div class="selected-file-row">
+        <span class="selected-file-name" title="${escapeHtml(f.name)}">${i + 1}. ${escapeHtml(f.name)}</span>
+        <span class="selected-file-size">${mb} Mo</span>
+        <button type="button" class="remove-file-btn" data-remove-idx="${i}" title="Retirer">✕</button>
+      </div>`;
+    })
+    .join("");
+
+  selectedFilesList.querySelectorAll(".remove-file-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.removeIdx);
+      selectedFiles.splice(idx, 1);
+      renderSelectedFiles();
+    });
+  });
   updateOutputNamePreview();
 }
+
+function addSelectedFiles(fileList) {
+  const incoming = Array.from(fileList || []);
+  for (const f of incoming) {
+    const exists = selectedFiles.some((x) => x.name === f.name && x.size === f.size);
+    if (!exists) selectedFiles.push(f);
+  }
+  renderSelectedFiles();
+}
+
+clearFilesBtn.addEventListener("click", () => {
+  selectedFiles = [];
+  videoInput.value = "";
+  renderSelectedFiles();
+});
 
 dropzone.addEventListener("click", () => videoInput.click());
 dropzone.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") videoInput.click();
 });
 videoInput.addEventListener("change", () => {
-  if (videoInput.files.length > 0) setSelectedFile(videoInput.files[0]);
+  if (videoInput.files.length > 0) {
+    addSelectedFiles(videoInput.files);
+    videoInput.value = "";
+  }
 });
 dropzone.addEventListener("dragover", (e) => {
   e.preventDefault();
@@ -365,29 +430,39 @@ dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover
 dropzone.addEventListener("drop", (e) => {
   e.preventDefault();
   dropzone.classList.remove("dragover");
-  if (e.dataTransfer.files.length > 0) setSelectedFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length > 0) addSelectedFiles(e.dataTransfer.files);
 });
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!selectedFile) return;
+  if (selectedFiles.length === 0) return;
 
   stopPolling();
   errorBox.classList.add("hidden");
   resultPanel.classList.add("hidden");
   emptyState.classList.add("hidden");
   progressPanel.classList.remove("hidden");
+  batchQueueEl.classList.add("hidden");
+  batchQueueEl.innerHTML = "";
+  currentJobId = null;
+  currentBatchId = null;
+  latestBatchJobs = [];
   submitBtn.disabled = true;
   cancelBtn.classList.remove("hidden");
 
   stageBadge.textContent = "Envoi";
-  progressMsg.textContent = "Envoi de la vidéo vers le moteur local...";
+  progressMsg.textContent =
+    selectedFiles.length > 1
+      ? `Envoi de ${selectedFiles.length} vidéos vers la file locale...`
+      : "Envoi de la vidéo vers le moteur local...";
   progressPct.textContent = "0%";
   progressBar.style.width = "0%";
   logsPre.textContent = "";
 
   const formData = new FormData();
-  formData.append("video", selectedFile);
+  for (const file of selectedFiles) {
+    formData.append("videos", file);
+  }
   formData.append("source_lang", sourceLangSel.value);
   formData.append("target_lang", targetLangSel.value);
   formData.append("output_mode", outputModeSel.value);
@@ -400,15 +475,17 @@ form.addEventListener("submit", async (e) => {
   formData.append("output_dir", outputDirInput.value.trim());
 
   try {
-    const res = await fetch("/api/jobs", { method: "POST", body: formData });
+    const res = await fetch("/api/batches", { method: "POST", body: formData });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.detail || "Erreur lors de la création de la tâche.");
+      throw new Error(err.detail || "Erreur lors de la création du lot.");
     }
-    const { job_id } = await res.json();
-    currentJobId = job_id;
-    localStorage.setItem("lastJobId", job_id);
-    startPolling(job_id);
+    const { batch_id, job_ids } = await res.json();
+    currentBatchId = batch_id;
+    currentJobId = job_ids[0] || null;
+    localStorage.setItem("lastBatchId", batch_id);
+    localStorage.removeItem("lastJobId");
+    startBatchPolling(batch_id);
   } catch (err) {
     showError(err.message);
     submitBtn.disabled = false;
@@ -417,8 +494,11 @@ form.addEventListener("submit", async (e) => {
 });
 
 cancelBtn.addEventListener("click", async () => {
-  if (!currentJobId) return;
-  await fetch(`/api/jobs/${currentJobId}/cancel`, { method: "POST" });
+  if (currentBatchId) {
+    await fetch(`/api/batches/${currentBatchId}/cancel`, { method: "POST" });
+  } else if (currentJobId) {
+    await fetch(`/api/jobs/${currentJobId}/cancel`, { method: "POST" });
+  }
   cancelBtn.disabled = true;
 });
 
@@ -428,10 +508,130 @@ function startPolling(jobId) {
   fetchJobStatus(jobId);
 }
 
+function startBatchPolling(batchId) {
+  stopPolling();
+  pollTimer = setInterval(() => fetchBatchStatus(batchId), 900);
+  fetchBatchStatus(batchId);
+}
+
 function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
+  }
+}
+
+const STATUS_LABELS = {
+  queued: "En file",
+  running: "En cours",
+  completed: "Terminé",
+  failed: "Erreur",
+  cancelled: "Annulé",
+};
+
+function renderBatchQueue(batch) {
+  const jobs = batch.jobs || [];
+  latestBatchJobs = jobs;
+  if (jobs.length <= 1) {
+    batchQueueEl.classList.add("hidden");
+    return;
+  }
+
+  batchQueueEl.classList.remove("hidden");
+  batchQueueEl.innerHTML = jobs
+    .map((j, idx) => {
+      const files = j.files || {};
+      const statusTxt = STATUS_LABELS[j.status] || j.status;
+      const isSelected = j.job_id === currentJobId && !resultPanel.classList.contains("hidden");
+      const actions = [];
+      if (j.status === "completed") {
+        actions.push(`<button type="button" class="btn-secondary btn-compact batch-preview-btn" data-job-id="${j.job_id}">👁 Aperçu</button>`);
+        if (files.video) {
+          actions.push(`<a class="btn-dl" href="${files.video}?download=true">⬇ .mp4</a>`);
+        }
+        if (files.srt_fr) {
+          actions.push(`<a class="btn-dl" href="${files.srt_fr}?download=true">⬇ .srt</a>`);
+        }
+      }
+      const errLine = j.error ? `<div class="mini-status" style="color:#fca5a5;">${escapeHtml(j.error)}</div>` : "";
+      return `
+        <div class="batch-item ${isSelected ? "active-preview" : ""}">
+          <div class="batch-item-top">
+            <span class="batch-item-name">${idx + 1}. ${escapeHtml(j.filename)}</span>
+            <span class="batch-pill ${j.status}">${statusTxt} · ${Math.round(j.progress)}%</span>
+          </div>
+          ${errLine}
+          ${actions.length ? `<div class="batch-item-actions">${actions.join("")}</div>` : ""}
+        </div>`;
+    })
+    .join("");
+
+  batchQueueEl.querySelectorAll(".batch-preview-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = latestBatchJobs.find((x) => x.job_id === btn.dataset.jobId);
+      if (target) {
+        currentJobId = target.job_id;
+        renderResults(target);
+        renderBatchQueue(batch);
+      }
+    });
+  });
+}
+
+async function fetchBatchStatus(batchId) {
+  try {
+    const res = await fetch(`/api/batches/${batchId}`);
+    if (!res.ok) return;
+    const batch = await res.json();
+    const jobs = batch.jobs || [];
+
+    const activeJob = jobs.find((j) => j.job_id === currentJobId) || jobs.find((j) => j.status === "running") || jobs[jobs.length - 1];
+    if (batch.total > 1) {
+      stageBadge.textContent = `Lot ${Math.min(batch.done_count + (batch.running ? 1 : 0), batch.total)}/${batch.total}`;
+      progressMsg.textContent = batch.active_filename
+        ? `${batch.active_filename} — ${batch.active_message}`
+        : batch.active_message;
+      progressPct.textContent = `${Math.round(batch.overall_progress)}%`;
+      progressBar.style.width = `${batch.overall_progress}%`;
+    } else if (activeJob) {
+      stageBadge.textContent = activeJob.stage;
+      progressMsg.textContent = activeJob.message;
+      progressPct.textContent = `${Math.round(activeJob.progress)}%`;
+      progressBar.style.width = `${activeJob.progress}%`;
+    }
+
+    const logSource = jobs.find((j) => j.status === "running") || activeJob;
+    if (logSource) {
+      logsPre.textContent = (logSource.logs || []).join("\n");
+      logsPre.scrollTop = logsPre.scrollHeight;
+    }
+
+    const firstDone = jobs.find((j) => j.status === "completed");
+    if (firstDone && resultPanel.classList.contains("hidden")) {
+      currentJobId = firstDone.job_id;
+      renderResults(firstDone);
+    }
+
+    renderBatchQueue(batch);
+
+    if (batch.status !== "running") {
+      stopPolling();
+      submitBtn.disabled = selectedFiles.length === 0;
+      cancelBtn.classList.add("hidden");
+      cancelBtn.disabled = false;
+      const shown = jobs.find((j) => j.job_id === currentJobId && j.status === "completed") || firstDone;
+      if (shown) {
+        currentJobId = shown.job_id;
+        renderResults(shown);
+        renderBatchQueue(batch);
+      }
+      const failedJob = jobs.find((j) => j.status === "failed" && j.error);
+      if (failedJob && batch.completed === 0) {
+        showError(failedJob.error);
+      }
+    }
+  } catch (err) {
+    console.error(err);
   }
 }
 
@@ -450,13 +650,13 @@ async function fetchJobStatus(jobId) {
 
     if (job.status === "completed") {
       stopPolling();
-      submitBtn.disabled = false;
+      submitBtn.disabled = selectedFiles.length === 0;
       cancelBtn.classList.add("hidden");
       cancelBtn.disabled = false;
       renderResults(job);
     } else if (job.status === "failed" || job.status === "cancelled") {
       stopPolling();
-      submitBtn.disabled = false;
+      submitBtn.disabled = selectedFiles.length === 0;
       cancelBtn.classList.add("hidden");
       cancelBtn.disabled = false;
       if (job.error) showError(job.error);
@@ -571,6 +771,28 @@ function escapeHtml(str) {
 }
 
 async function restoreLastJob() {
+  const savedBatchId = localStorage.getItem("lastBatchId");
+  if (savedBatchId) {
+    try {
+      const res = await fetch(`/api/batches/${savedBatchId}`);
+      if (res.ok) {
+        currentBatchId = savedBatchId;
+        emptyState.classList.add("hidden");
+        progressPanel.classList.remove("hidden");
+        await fetchBatchStatus(savedBatchId);
+        const batch = await res.json();
+        if (batch.status === "running") {
+          cancelBtn.classList.remove("hidden");
+          startBatchPolling(savedBatchId);
+        }
+        return;
+      }
+      localStorage.removeItem("lastBatchId");
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   const savedId = localStorage.getItem("lastJobId");
   if (!savedId) return;
   try {

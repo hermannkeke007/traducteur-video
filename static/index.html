@@ -28,12 +28,20 @@
 
         <form id="translate-form">
           <div id="dropzone" class="dropzone" tabindex="0">
-            <input id="video-input" type="file" accept="video/*,.mp4,.mkv,.mov,.avi,.webm,.ts,.m2ts,.mts,.m4v,.flv,.wmv,.mpg,.mpeg" hidden />
+            <input id="video-input" type="file" multiple accept="video/*,.mp4,.mkv,.mov,.avi,.webm,.ts,.m2ts,.mts,.m4v,.flv,.wmv,.mpg,.mpeg" hidden />
             <div class="dropzone-icon">🎬</div>
             <div id="dropzone-label" class="dropzone-label">
-              Glisse une vidéo ici ou <span>clique pour choisir</span>
+              Glisse une ou plusieurs vidéos ici ou <span>clique pour choisir</span>
             </div>
-            <div id="file-meta" class="file-meta">MP4, MKV, MOV, AVI, WebM, TS</div>
+            <div id="file-meta" class="file-meta">MP4, MKV, MOV, AVI, WebM, TS · Lot multi-vidéos accepté</div>
+          </div>
+
+          <div id="selected-files-box" class="selected-files hidden">
+            <div class="selected-files-head">
+              <span id="selected-files-count">0 vidéo sélectionnée</span>
+              <button id="clear-files-btn" type="button" class="link-btn">Tout effacer</button>
+            </div>
+            <div id="selected-files-list" class="selected-files-list"></div>
           </div>
 
           <div class="field-row">
@@ -157,6 +165,7 @@
           <div class="progress-track">
             <div id="progress-bar" class="progress-bar" style="width: 0%"></div>
           </div>
+          <div id="batch-queue" class="batch-queue hidden"></div>
           <details class="logs-box" open>
             <summary>Journal d'exécution</summary>
             <pre id="logs-pre"></pre>
